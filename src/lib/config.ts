@@ -21,3 +21,27 @@ export function normalizeSupabaseUrl(raw: string | undefined): string {
   if (dash) return `https://${dash[1]}.supabase.co`
   return u.origin
 }
+
+/**
+ * Supabase Auth needs an email, but players only choose a username.
+ * We derive a hidden, never-used address from it: "chef_42" → "chef_42@foodwars.local".
+ * Nothing is ever sent there ("Confirm email" must be OFF in Supabase).
+ */
+export const USERNAME_DOMAIN = 'foodwars.local'
+export const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{2,23}$/
+
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase()
+}
+
+export function usernameToEmail(raw: string): string {
+  const v = raw.trim()
+  // accounts created before the username switch still sign in with their real email
+  if (v.includes('@')) return v.toLowerCase()
+  return `${normalizeUsername(v)}@${USERNAME_DOMAIN}`
+}
+
+export function emailToUsername(email: string | undefined): string {
+  if (!email) return ''
+  return email.endsWith(`@${USERNAME_DOMAIN}`) ? email.slice(0, -USERNAME_DOMAIN.length - 1) : email
+}

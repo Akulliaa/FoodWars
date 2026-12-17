@@ -14,3 +14,14 @@ test('normalizeSupabaseUrl', () => {
 test('cleanValue', () => {
   assert.equal(cleanValue(' "sb_publishable_x" \n'), 'sb_publishable_x')
 })
+
+import { USERNAME_RE, emailToUsername, normalizeUsername, usernameToEmail } from './config.ts'
+
+test('username ↔ hidden email', () => {
+  assert.equal(usernameToEmail('  Chef_42 '), 'chef_42@foodwars.local')
+  assert.equal(usernameToEmail('Old@Gmail.com'), 'old@gmail.com')
+  assert.equal(emailToUsername('chef_42@foodwars.local'), 'chef_42')
+  assert.equal(emailToUsername('old@gmail.com'), 'old@gmail.com')
+  for (const ok of ['bob', 'chef_42', 'marie.c', 'jean-luc']) assert.ok(USERNAME_RE.test(normalizeUsername(ok)), ok)
+  for (const bad of ['ab', 'a b', '_bob', 'x'.repeat(25), 'é', 'bob@x']) assert.ok(!USERNAME_RE.test(normalizeUsername(bad)), bad)
+})

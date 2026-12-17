@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../lib/auth.tsx'
 import { supabase, errMsg } from '../lib/supabase.ts'
 import CountrySelect from '../components/CountrySelect.tsx'
+import { emailToUsername } from '../lib/config.ts'
 
 export default function ProfilePage() {
   const { session, profile, refreshProfile } = useAuth()
@@ -64,7 +65,7 @@ export default function ProfilePage() {
       </form>
       {msg && <p className="info">{msg}</p>}
       {error && <p className="error">{error}</p>}
-      <p className="muted small">Signed in as {session?.user.email}</p>
+      <p className="muted small">Username: <strong>{emailToUsername(session?.user.email)}</strong> (you sign in with this; your display name above is what others see)</p>
     </div>
   )
 }

@@ -40,10 +40,9 @@ Everything runs on free tiers, with no credit card and no subscription:
 3. Go to **Project Settings → API** (or **API Keys**) and copy:
    - the **Project URL** (`https://xxxx.supabase.co`)
    - the **anon / publishable** key. It's meant to be public, and the security rules in `schema.sql` protect the data. Never use the `service_role` / secret key in the app.
-4. Go to **Authentication → URL Configuration**:
-   - **Site URL**: `https://akulliaa.github.io/FoodWars/`
-   - **Redirect URLs**: add `https://akulliaa.github.io/FoodWars/**` and `http://localhost:5173/**`
-5. *(Recommended)* **Authentication → Sign In / Providers → Email**: turn off **Confirm email**. Supabase's built-in mailer only sends a few emails per hour on the free plan, so confirmation emails can be slow when several friends sign up at once. If you keep it on, it still works, just slower.
+4. **Required:** go to **Authentication → Sign In / Providers → Email** and turn **off "Confirm email"**, then save.
+   Players sign up with just a **username + password**. Behind the scenes the app turns the username into a hidden address (`chef42` → `chef42@foodwars.local`) because Supabase needs one. Nothing is ever emailed, so confirmation has to be off.
+5. *(Optional)* In **Authentication → URL Configuration**, set **Site URL** to `https://akulliaa.github.io/FoodWars/`.
 
 ### 2. Deploy on GitHub Pages
 
@@ -57,9 +56,21 @@ The *Keep Supabase awake* workflow pings the database every 3 days, because free
 
 ### 3. Play
 
-1. Create an account, then **Create a league**. You're its admin.
+1. Create an account (username + password), then **Create a league**. You're its admin.
 2. Click **📋 Copy invite** and send the message to your friends. They sign up and enter the 6-letter code.
 3. Make sure everyone has set the right **country** in their profile. Then draw the first ingredient and launch the duel 🚀
+
+### Forgotten password
+
+There's no email, so an admin resets it in Supabase: **SQL Editor → New query**, replace the username and the new password, then click **Run**:
+
+```sql
+update auth.users
+set encrypted_password = extensions.crypt('new-password-here', extensions.gen_salt('bf'))
+where email = 'the_username@foodwars.local';
+```
+
+The player can then sign in and change it again from their **profile**.
 
 ---
 
