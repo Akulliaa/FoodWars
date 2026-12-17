@@ -18,7 +18,6 @@ grant execute on all functions in schema auth to authenticated;
 `
 await db.exec(stub)
 await db.exec(fs.readFileSync(SCHEMA, 'utf8'))
-await db.exec(`grant all on all tables in schema public to authenticated; grant execute on all functions in schema public to authenticated;`)
 const A='00000000-0000-0000-0000-00000000000a', B='00000000-0000-0000-0000-00000000000b', C='00000000-0000-0000-0000-00000000000c'
 await db.exec(`insert into auth.users values ('${A}','a@x','{"display_name":"Alice","country":"FR"}'),('${B}','b@x','{"display_name":"Bob","country":"ES"}'),('${C}','c@x','{}')`)
 async function as(u, sql, params) {
@@ -79,5 +78,10 @@ await expect('storage: upload in other folder denied', () => as(B, `insert into 
 await expect('B leaves league', () => as(B, `delete from league_members where user_id='${B}' returning *`), rows(1))
 await expect('B no longer sees duels', () => as(B, `select * from duels`), rows(0))
 await expect('schema re-run is idempotent', () => db.exec(fs.readFileSync(SCHEMA, 'utf8')), ok)
+await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); set role anon;`)
+await expect('anon: duels readable but empty (keep-alive)', async () => (await db.query('select * from duels')).rows, rows(0))
+await expect('anon: cannot read profiles', () => db.query('select * from profiles'), denied)
+await expect('anon: cannot call join_league', () => db.query(`select join_league('${code}')`), denied)
+await db.exec('reset role')
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -282,6 +282,26 @@ create policy ratings_delete on public.ratings for delete to authenticated using
 );
 
 -- ============================================================
+-- Table privileges
+-- New Supabase projects no longer expose public tables to the API automatically,
+-- so grant them explicitly. Row level security above still decides which rows each user sees.
+-- ============================================================
+
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on
+  public.profiles, public.leagues, public.league_members, public.duels, public.entries, public.ratings
+  to authenticated;
+-- anon only needs this for the keep-alive ping (RLS returns no rows to anon)
+grant select on public.duels to anon;
+
+revoke execute on function public.create_league(text, text, numeric), public.join_league(text), public.duel_submitters(uuid) from public, anon;
+grant execute on function
+  public.is_member(uuid), public.is_admin(uuid), public.shares_league(uuid),
+  public.duel_league(uuid), public.duel_status(uuid), public.entry_duel(uuid), public.entry_owner(uuid),
+  public.create_league(text, text, numeric), public.join_league(text), public.duel_submitters(uuid)
+  to authenticated;
+
+-- ============================================================
 -- Storage: public bucket for dish photos (1 GB on the free tier — the app compresses photos to ~200 KB)
 -- Each user uploads into a folder named after their user id.
 -- ============================================================
