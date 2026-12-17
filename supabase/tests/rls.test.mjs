@@ -1,0 +1,83 @@
+import { PGlite } from '@electric-sql/pglite'
+import fs from 'node:fs'
+const SCHEMA = new URL('../schema.sql', import.meta.url)
+const db = new PGlite()
+const stub = `
+create role authenticated; create role anon;
+create schema auth;
+create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean);
+create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name,'/'),1)-1] $$;
+grant usage on schema public, auth, storage to authenticated;
+grant all on all tables in schema storage to authenticated;
+grant execute on all functions in schema auth to authenticated;
+`
+await db.exec(stub)
+await db.exec(fs.readFileSync(SCHEMA, 'utf8'))
+await db.exec(`grant all on all tables in schema public to authenticated; grant execute on all functions in schema public to authenticated;`)
+const A='00000000-0000-0000-0000-00000000000a', B='00000000-0000-0000-0000-00000000000b', C='00000000-0000-0000-0000-00000000000c'
+await db.exec(`insert into auth.users values ('${A}','a@x','{"display_name":"Alice","country":"FR"}'),('${B}','b@x','{"display_name":"Bob","country":"ES"}'),('${C}','c@x','{}')`)
+async function as(u, sql, params) {
+  await db.exec(`reset role; select set_config('request.jwt.claim.sub', '${u}', false); set role authenticated;`)
+  try { return (await db.query(sql, params)).rows } finally { await db.exec('reset role') }
+}
+let pass = 0, fail = 0
+async function expect(desc, fn, check) {
+  let res, err
+  try { res = await fn() } catch (e) { err = e }
+  const ok = check(res, err)
+  ok ? pass++ : fail++
+  console.log(ok ? '✔' : '✖', desc, ok ? '' : (err?.message ?? JSON.stringify(res)))
+}
+const ok = (r, e) => !e
+const denied = (r, e) => !!e
+const rows = n => (r, e) => !e && r.length === n
+
+const profs = (await db.query('select display_name, country from profiles order by display_name')).rows
+await expect('trigger created profiles', async()=>profs, r => r.length===3 && r.find(p=>p.display_name==='c'))
+const lid = (await as(A, `select create_league('Chefs','EUR',10) as id`))[0].id
+const code = (await as(A, `select invite_code from leagues`))[0].invite_code
+await expect('C cannot see league', () => as(C, 'select * from leagues'), rows(0))
+await expect('C cannot see Alice profile', () => as(C, `select * from profiles where id='${A}'`), rows(0))
+await expect('B joins with lowercase code', () => as(B, `select join_league($1)`, [code.toLowerCase()]), ok)
+await expect('bad code rejected', () => as(C, `select join_league('ZZZZZZ')`), denied)
+await expect('B sees Alice profile now', () => as(B, `select * from profiles where id='${A}'`), rows(1))
+await expect('B sees 2 members', () => as(B, `select * from league_members`), rows(2))
+await expect('B cannot insert duel', () => as(B, `insert into duels (league_id, ingredient_id, ingredient_name, budget, cook_deadline, created_by) values ('${lid}','leek','Leek',10,now(),'${B}')`), denied)
+await expect('B cannot promote self', () => as(B, `update league_members set role='admin' where user_id='${B}' returning *`), rows(0))
+const did = (await as(A, `insert into duels (league_id, ingredient_id, ingredient_name, budget, cook_deadline, created_by) values ('${lid}','leek','Leek',10,now(),'${A}') returning id`))[0].id
+await expect('C cannot add entry', () => as(C, `insert into entries (duel_id,user_id,title) values ('${did}','${C}','x')`), denied)
+const ea = (await as(A, `insert into entries (duel_id,user_id,title,cost) values ('${did}','${A}','Leek tart',8) returning id`))[0].id
+const eb = (await as(B, `insert into entries (duel_id,user_id,title,cost) values ('${did}','${B}','Leek soup',9) returning id`))[0].id
+await expect('B cannot create entry for A', () => as(B, `insert into entries (duel_id,user_id,title) values ('${did}','${A}','fake')`), denied)
+await expect('open: B only sees own entry', () => as(B, `select * from entries`), rows(1))
+await expect("open: admin does NOT see others entries", () => as(A, `select * from entries`), rows(1))
+await expect("submitters visible to members", () => as(B, `select * from duel_submitters($1)`, [did]), rows(2))
+await expect("submitters hidden from outsiders", () => as(C, `select * from duel_submitters($1)`, [did]), rows(0))
+await expect('open: B cannot rate yet', () => as(B, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${ea}','${B}',5,5,5)`), denied)
+await as(A, `update duels set status='judging' where id='${did}'`)
+await expect('judging: B sees all entries', () => as(B, `select * from entries`), rows(2))
+await expect('judging: B cannot edit own entry', () => as(B, `update entries set title='z' where id='${eb}' returning *`), rows(0))
+await expect('judging: admin can edit B entry', () => as(A, `update entries set notes='photo added' where id='${eb}' returning *`), rows(1))
+await expect('judging: B rates A', () => as(B, `insert into ratings (entry_id,rater_id,taste,presentation,creativity,comment) values ('${ea}','${B}',8,7,9,'yum')`), ok)
+await expect('judging: B upsert rating', () => as(B, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${ea}','${B}',9,7,9) on conflict (entry_id,rater_id) do update set taste=excluded.taste`), ok)
+await expect('judging: B cannot rate own', () => as(B, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${eb}','${B}',10,10,10)`), denied)
+await expect('judging: B cannot rate as A', () => as(B, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${eb}','${A}',10,10,10)`), denied)
+await expect('score out of range rejected', () => as(A, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${eb}','${A}',11,1,1)`), denied)
+await as(A, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${eb}','${A}',6,6,6)`)
+await expect('judging: B sees only own rating', () => as(B, `select * from ratings`), rows(1))
+await as(A, `update duels set status='closed' where id='${did}'`)
+await expect('closed: B sees all ratings', () => as(B, `select * from ratings`), rows(2))
+await expect('closed: B cannot change rating', () => as(B, `update ratings set taste=1 returning *`), rows(0))
+await expect('C sees no entries/ratings', async () => [...await as(C, 'select * from entries'), ...await as(C, 'select * from ratings')], rows(0))
+await expect('storage: upload in own folder', () => as(B, `insert into storage.objects (bucket_id,name) values ('dish-photos','${B}/x.jpg')`), ok)
+await expect('storage: upload in other folder denied', () => as(B, `insert into storage.objects (bucket_id,name) values ('dish-photos','${A}/x.jpg')`), denied)
+await expect('B leaves league', () => as(B, `delete from league_members where user_id='${B}' returning *`), rows(1))
+await expect('B no longer sees duels', () => as(B, `select * from duels`), rows(0))
+await expect('schema re-run is idempotent', () => db.exec(fs.readFileSync(SCHEMA, 'utf8')), ok)
+console.log(`\n${pass} passed, ${fail} failed`)
+process.exit(fail ? 1 : 0)
