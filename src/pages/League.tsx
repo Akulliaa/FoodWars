@@ -4,12 +4,15 @@ import { useAuth } from '../lib/auth.tsx'
 import { supabase, errMsg } from '../lib/supabase.ts'
 import { fetchDuels, fetchEntries, fetchLeague, fetchRatings } from '../lib/api.ts'
 import { scoreEntries, standings, type Standing } from '../lib/scoring.ts'
-import { date, money, score, timeLeft } from '../lib/format.ts'
-import { getCountry } from '../data/countries.ts'
-import { getProduce } from '../data/produce.ts'
+import { date, money, score } from '../lib/format.ts'
+import { useI18n } from '../i18n/index.tsx'
+import { getProduce, produceName } from '../data/produce.ts'
 import type { Duel, League, Member, Profile } from '../lib/types.ts'
 import DrawPanel from '../components/DrawPanel.tsx'
 import StatusBadge from '../components/StatusBadge.tsx'
+import IngredientIcon from '../components/IngredientIcon.tsx'
+import ChefAvatar from '../components/ChefAvatar.tsx'
+import Countdown from '../components/Countdown.tsx'
 
 interface Data {
   league: League
@@ -23,6 +26,7 @@ interface Data {
 export default function LeaguePage() {
   const { id } = useParams()
   const { session } = useAuth()
+  const { t, lang } = useI18n()
   const nav = useNavigate()
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState('')
@@ -47,18 +51,22 @@ export default function LeaguePage() {
   }, [load])
 
   if (error) return <p className="error">{error}</p>
-  if (!data) return <p className="muted">Loading…</p>
+  if (!data) return <p className="muted">{t.common.loading}</p>
 
   const { league, members, profiles, duels, table, winners } = data
   const me = session!.user.id
   const isAdmin = members.some((m) => m.user_id === me && m.role === 'admin')
-  const name = (uid: string) => profiles.get(uid)?.display_name ?? 'Unknown chef'
+  const name = (uid: string) => profiles.get(uid)?.display_name ?? t.common.unknownChef
+  const ingredient = (d: Duel) => {
+    const p = getProduce(d.ingredient_id)
+    return p ? produceName(p, lang) : d.ingredient_name
+  }
   const active = duels.filter((d) => d.status !== 'closed')
+  const closed = duels.filter((d) => d.status === 'closed')
   const memberCountries = members.map((m) => profiles.get(m.user_id)?.country).filter((c): c is string => !!c)
 
   async function copyInvite() {
-    const text = `Join my FoodWars league "${league.name}"! Sign up at ${window.location.origin}${window.location.pathname} and use invite code ${league.invite_code}`
-    await navigator.clipboard.writeText(text)
+    await navigator.clipboard.writeText(t.league.inviteMessage(league.name, window.location.origin + window.location.pathname, league.invite_code))
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -71,7 +79,7 @@ export default function LeaguePage() {
 
   async function removeMember(uid: string) {
     const leaving = uid === me
-    if (!confirm(leaving ? 'Leave this league?' : `Remove ${name(uid)} from the league?`)) return
+    if (!confirm(leaving ? t.league.confirmLeave : t.league.confirmRemove(name(uid)))) return
     const { error } = await supabase.from('league_members').delete().eq('league_id', league.id).eq('user_id', uid)
     if (error) return setError(errMsg(error))
     if (leaving) nav('/')
@@ -80,66 +88,68 @@ export default function LeaguePage() {
 
   return (
     <div>
-      <div className="row space">
+      <div className="league-head">
         <div>
-          <h1>{league.name}</h1>
-          <p className="muted">
-            Default budget {money(league.default_budget, league.currency)} · {members.length} chef{members.length > 1 ? 's' : ''}
-          </p>
+          <h1 className="fire-text">{league.name}</h1>
+          <p className="muted">{t.league.summary(money(league.default_budget, league.currency), members.length)}</p>
         </div>
         <div className="invite">
-          <span className="muted small">Invite code</span>
+          <span className="kicker">{t.league.inviteCode}</span>
           <code className="code">{league.invite_code}</code>
-          <button onClick={copyInvite}>{copied ? '✅ Copied' : '📋 Copy invite'}</button>
+          <button onClick={copyInvite}>{copied ? `✅ ${t.league.copied}` : `📋 ${t.league.copyInvite}`}</button>
         </div>
       </div>
 
       <section>
-        <h2>Current duel</h2>
-        {active.length === 0 && <p className="muted">No duel running. {isAdmin ? 'Draw an ingredient below to start one!' : 'Ask an admin to start one.'}</p>}
-        <div className="grid">
-          {active.map((d) => {
-            const p = getProduce(d.ingredient_id)
-            return (
-              <Link key={d.id} to={`/duel/${d.id}`} className="card duel-card">
-                <span className="emoji big">{p?.emoji ?? '🍽️'}</span>
-                <div>
-                  <h3>{d.ingredient_name}</h3>
-                  <StatusBadge status={d.status} />
-                  <p className="muted small">
-                    Budget {money(d.budget, league.currency)} · {d.status === 'open' ? timeLeft(d.cook_deadline) : `cooked ${date(d.cook_deadline)}`}
-                  </p>
-                </div>
-              </Link>
-            )
-          })}
+        <h2>{t.league.currentDuel}</h2>
+        {active.length === 0 && <p className="muted">{isAdmin ? t.league.noDuelAdmin : t.league.noDuelMember}</p>}
+        <div className="grid two">
+          {active.map((d) => (
+            <Link key={d.id} to={`/duel/${d.id}`} className="card duel-card rise">
+              <IngredientIcon id={d.ingredient_id} size={96} burst />
+              <div>
+                <StatusBadge status={d.status} />
+                <h3 className="fire-text">{ingredient(d)}</h3>
+                <p className="small" style={{ margin: '0 0 0.5rem' }}>
+                  <span className="coin">💰 {money(d.budget, league.currency)}</span>
+                  {d.status !== 'open' && <span className="muted"> · {t.league.cookedOn(date(d.cook_deadline))}</span>}
+                </p>
+                {d.status === 'open' && <Countdown to={d.cook_deadline} />}
+              </div>
+            </Link>
+          ))}
         </div>
         {isAdmin && <DrawPanel league={league} countries={memberCountries} pastDuels={duels} />}
       </section>
 
       <div className="grid two">
         <section>
-          <h2>🏆 Leaderboard</h2>
+          <h2>🏆 {t.league.leaderboard}</h2>
           {table.length === 0 ? (
-            <p className="muted">Finish a duel to see the standings.</p>
+            <p className="muted">{t.league.finishToSee}</p>
           ) : (
             <table className="table">
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Chef</th>
-                  <th title="1st = 5, 2nd = 3, 3rd = 2, took part = 1">Pts</th>
-                  <th>Wins</th>
-                  <th>Duels</th>
-                  <th>Avg</th>
+                  <th>{t.league.colChef}</th>
+                  <th title={t.league.pointsHelp}>{t.league.colPts}</th>
+                  <th>{t.league.colWins}</th>
+                  <th>{t.league.colDuels}</th>
+                  <th>{t.league.colAvg}</th>
                 </tr>
               </thead>
               <tbody>
                 {table.map((s, i) => (
                   <tr key={s.userId}>
-                    <td>{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</td>
-                    <td>{name(s.userId)}</td>
-                    <td><strong>{s.points}</strong></td>
+                    <td className="rank">{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</td>
+                    <td>
+                      <span className="chef-inline">
+                        <ChefAvatar id={s.userId} name={name(s.userId)} size={30} />
+                        {name(s.userId)}
+                      </span>
+                    </td>
+                    <td className="pts">{s.points}</td>
                     <td>{s.wins}</td>
                     <td>{s.duels}</td>
                     <td>{score(s.avgScore)}</td>
@@ -148,52 +158,50 @@ export default function LeaguePage() {
               </tbody>
             </table>
           )}
+          <p className="muted small">{t.league.pointsHelp}</p>
         </section>
 
         <section>
-          <h2>👩‍🍳 Chefs</h2>
+          <h2>👨‍🍳 {t.league.chefs}</h2>
           <ul className="members">
-            {members.map((m) => {
-              const p = profiles.get(m.user_id)
-              const c = getCountry(p?.country)
-              return (
-                <li key={m.user_id}>
+            {members.map((m) => (
+              <li key={m.user_id}>
+                <span className="chef-inline">
+                  <ChefAvatar id={m.user_id} name={name(m.user_id)} country={profiles.get(m.user_id)?.country} size={36} />
                   <span>
-                    {c?.flag} {name(m.user_id)} {m.role === 'admin' && <span title="admin">👑</span>}
-                    {m.user_id === me && <span className="muted small"> (you)</span>}
+                    {name(m.user_id)} {m.role === 'admin' && <span title={t.common.admin}>👑</span>}
+                    {m.user_id === me && <span className="muted small"> ({t.common.you})</span>}
                   </span>
-                  <span className="actions">
-                    {isAdmin && m.user_id !== me && (
-                      <>
-                        <button className="link small" onClick={() => setRole(m.user_id, m.role === 'admin' ? 'member' : 'admin')}>
-                          {m.role === 'admin' ? 'Demote' : 'Make admin'}
-                        </button>
-                        <button className="link small danger" onClick={() => removeMember(m.user_id)}>Remove</button>
-                      </>
-                    )}
-                    {m.user_id === me && <button className="link small danger" onClick={() => removeMember(me)}>Leave</button>}
-                  </span>
-                </li>
-              )
-            })}
+                </span>
+                <span className="actions">
+                  {isAdmin && m.user_id !== me && (
+                    <>
+                      <button className="link small" onClick={() => setRole(m.user_id, m.role === 'admin' ? 'member' : 'admin')}>
+                        {m.role === 'admin' ? t.league.demote : t.league.makeAdmin}
+                      </button>
+                      <button className="link small danger" onClick={() => removeMember(m.user_id)}>{t.league.remove}</button>
+                    </>
+                  )}
+                  {m.user_id === me && <button className="link small danger" onClick={() => removeMember(me)}>{t.league.leave}</button>}
+                </span>
+              </li>
+            ))}
           </ul>
         </section>
       </div>
 
       <section>
-        <h2>📚 Duel history</h2>
-        {duels.filter((d) => d.status === 'closed').length === 0 && <p className="muted">No finished duels yet.</p>}
+        <h2>📜 {t.league.history}</h2>
+        {closed.length === 0 && <p className="muted">{t.league.noHistory}</p>}
         <div className="history">
-          {duels
-            .filter((d) => d.status === 'closed')
-            .map((d) => (
-              <Link key={d.id} to={`/duel/${d.id}`} className="history-row">
-                <span className="emoji">{getProduce(d.ingredient_id)?.emoji ?? '🍽️'}</span>
-                <span className="grow">{d.ingredient_name}</span>
-                <span className="muted small">{date(d.starts_at)}</span>
-                <span className="small">🏆 {(winners.get(d.id) ?? []).map(name).join(', ') || '—'}</span>
-              </Link>
-            ))}
+          {closed.map((d) => (
+            <Link key={d.id} to={`/duel/${d.id}`} className="history-row">
+              <IngredientIcon id={d.ingredient_id} size={40} />
+              <span className="grow name">{ingredient(d)}</span>
+              <span className="muted small">{date(d.starts_at)}</span>
+              <span className="small">🏆 {(winners.get(d.id) ?? []).map(name).join(', ') || '—'}</span>
+            </Link>
+          ))}
         </div>
       </section>
     </div>

@@ -2,15 +2,20 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../lib/auth.tsx'
 import { supabase, errMsg } from '../lib/supabase.ts'
+import { useI18n } from '../i18n/index.tsx'
 import type { League } from '../lib/types.ts'
+import { Flame } from '../components/Logo.tsx'
 
 interface Row {
   role: 'admin' | 'member'
   leagues: League
 }
 
+const CURRENCIES = ['EUR', 'CHF', 'GBP', 'USD', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'MAD', 'TND']
+
 export default function Home() {
   const { session } = useAuth()
+  const { t } = useI18n()
   const nav = useNavigate()
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState('')
@@ -48,18 +53,21 @@ export default function Home() {
 
   return (
     <div>
-      <h1>Your leagues</h1>
+      <h1 className="fire-text">{t.home.title}</h1>
       {error && <p className="error">{error}</p>}
       {rows === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{t.common.loading}</p>
       ) : rows.length === 0 ? (
-        <p className="muted">You're not in any league yet. Create one and share the invite code with your friends, or join one below.</p>
+        <p className="muted">{t.home.empty}</p>
       ) : (
         <div className="grid">
           {rows.map((r) => (
-            <Link key={r.leagues.id} to={`/league/${r.leagues.id}`} className="card league-card">
-              <h3>{r.leagues.name}</h3>
-              <span className="muted small">{r.role === 'admin' ? '👑 admin' : 'member'}</span>
+            <Link key={r.leagues.id} to={`/league/${r.leagues.id}`} className="card league-card rise">
+              <span style={{ width: 44, height: 44, flex: 'none' }}><Flame /></span>
+              <span>
+                <h3>{r.leagues.name}</h3>
+                <span className="muted small">{r.role === 'admin' ? `👑 ${t.home.adminRole}` : t.home.memberRole}</span>
+              </span>
             </Link>
           ))}
         </div>
@@ -67,34 +75,32 @@ export default function Home() {
 
       <div className="grid two">
         <form className="card stack" onSubmit={create}>
-          <h3>Create a league</h3>
+          <h3>{t.home.createTitle}</h3>
           <label>
-            Name
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Sunday Chefs" maxLength={60} required />
+            {t.home.name}
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.home.namePlaceholder} maxLength={60} required />
           </label>
           <div className="row">
-            <label>
-              Default budget
+            <label className="grow">
+              {t.home.defaultBudget}
               <input type="number" min="1" step="0.5" value={budget} onChange={(e) => setBudget(e.target.value)} required />
             </label>
             <label>
-              Currency
+              {t.home.currency}
               <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
-                {['EUR', 'CHF', 'GBP', 'USD', 'CAD', 'AUD', 'NZD', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'JPY', 'MAD', 'TND'].map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
+                {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
               </select>
             </label>
           </div>
-          <button className="primary">Create</button>
+          <button className="primary">{t.home.create}</button>
         </form>
         <form className="card stack" onSubmit={join}>
-          <h3>Join a league</h3>
+          <h3>{t.home.joinTitle}</h3>
           <label>
-            Invite code
-            <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="A1B2C3" maxLength={6} required />
+            {t.home.code}
+            <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="A1B2C3" maxLength={6} required style={{ fontFamily: 'var(--display)', letterSpacing: '0.2em', fontSize: '1.3rem' }} />
           </label>
-          <button className="primary">Join</button>
+          <button className="primary">{t.home.join}</button>
         </form>
       </div>
     </div>

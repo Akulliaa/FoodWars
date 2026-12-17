@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { supabase, errMsg, photoUrl, PHOTO_BUCKET } from '../lib/supabase.ts'
 import { useAuth } from '../lib/auth.tsx'
+import { useI18n } from '../i18n/index.tsx'
 import { compressImage } from '../lib/image.ts'
 import { money } from '../lib/format.ts'
 import type { Duel, Entry } from '../lib/types.ts'
 
 interface Props {
   duel: Duel
+  /** localized ingredient name */
+  ingredientName: string
   currency: string
   /** existing entry to edit, if any */
   entry: Entry | null
@@ -16,8 +19,9 @@ interface Props {
   onCancel?: () => void
 }
 
-export default function EntryForm({ duel, currency, entry, ownerId, onSaved, onCancel }: Props) {
+export default function EntryForm({ duel, ingredientName, currency, entry, ownerId, onSaved, onCancel }: Props) {
   const { session } = useAuth()
+  const { t } = useI18n()
   const me = session!.user.id
   const [title, setTitle] = useState(entry?.title ?? '')
   const [ingredients, setIngredients] = useState(entry?.ingredients ?? '')
@@ -34,17 +38,17 @@ export default function EntryForm({ duel, currency, entry, ownerId, onSaved, onC
   async function uploadPhoto(file: File) {
     setBusy(true)
     setError('')
-    setStatus('Compressing photo…')
+    setStatus(t.entry.compressing)
     try {
       const blob = await compressImage(file)
       const path = `${me}/${duel.id}-${crypto.randomUUID()}.jpg`
-      setStatus('Uploading…')
+      setStatus(t.entry.uploading)
       const { error } = await supabase.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg' })
       if (error) throw error
       // best effort cleanup of the previous photo (only possible if it's in our own folder)
       if (photoPath?.startsWith(`${me}/`)) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath])
       setPhotoPath(path)
-      setStatus('Photo ready — don\'t forget to save.')
+      setStatus(t.entry.photoReady)
     } catch (e) {
       setError(errMsg(e))
       setStatus('')
@@ -72,12 +76,12 @@ export default function EntryForm({ duel, currency, entry, ownerId, onSaved, onC
       : await supabase.from('entries').insert(row)
     setBusy(false)
     if (error) return setError(errMsg(error))
-    setStatus('Saved ✅')
+    setStatus(t.entry.saved)
     onSaved()
   }
 
   async function remove() {
-    if (!entry || !confirm('Delete this recipe?')) return
+    if (!entry || !confirm(t.entry.confirmDelete)) return
     const { error } = await supabase.from('entries').delete().eq('id', entry.id)
     if (error) return setError(errMsg(error))
     if (photoPath?.startsWith(`${me}/`)) await supabase.storage.from(PHOTO_BUCKET).remove([photoPath])
@@ -89,39 +93,39 @@ export default function EntryForm({ duel, currency, entry, ownerId, onSaved, onC
   return (
     <form className="card stack entry-form" onSubmit={save}>
       <label>
-        Dish name
-        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`My ${duel.ingredient_name.toLowerCase()} masterpiece`} maxLength={120} required />
+        {t.entry.dishName}
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t.entry.dishPlaceholder(ingredientName)} maxLength={120} required />
       </label>
       <label>
-        Ingredients (one per line, with prices if you like)
-        <textarea rows={5} value={ingredients} onChange={(e) => setIngredients(e.target.value)} placeholder={'500 g ' + duel.ingredient_name.toLowerCase() + ' — 2.50\n1 onion — 0.30'} />
+        {t.entry.ingredients}
+        <textarea rows={5} value={ingredients} onChange={(e) => setIngredients(e.target.value)} placeholder={t.entry.ingredientsPlaceholder(ingredientName)} />
       </label>
       <label>
-        Steps
+        {t.entry.steps}
         <textarea rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder={'1. …\n2. …'} />
       </label>
       <label>
-        Total cost ({currency}) — budget {money(duel.budget, currency)}
+        {t.entry.cost(currency, money(duel.budget, currency))}
         <input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} />
       </label>
-      {overBudget && <p className="warn">⚠️ Over budget! Over-budget dishes are ranked after all in-budget dishes.</p>}
+      {overBudget && <p className="warn">⚠️ {t.entry.overBudgetWarn}</p>}
       <label>
-        Chef's notes (what went well, what you'd change next time…)
+        {t.entry.notes}
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
       <div className="photo-field">
-        {preview ? <img src={preview} alt="dish" className="photo" /> : <div className="photo placeholder">📷 No photo yet</div>}
+        {preview ? <img src={preview} alt="dish" className="photo" /> : <div className="photo placeholder">📷 {t.duel.noPhoto}</div>}
         <label className="button">
-          {preview ? 'Replace photo' : 'Add a photo of the plate'}
+          📷 {preview ? t.entry.replacePhoto : t.entry.addPhoto}
           <input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => e.target.files?.[0] && uploadPhoto(e.target.files[0])} />
         </label>
       </div>
       {status && <p className="info">{status}</p>}
       {error && <p className="error">{error}</p>}
       <div className="row">
-        <button className="primary" disabled={busy}>{entry ? 'Save changes' : 'Submit my recipe'}</button>
-        {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
-        {entry && <button type="button" className="danger" onClick={remove}>Delete</button>}
+        <button className="primary" disabled={busy}>{entry ? t.entry.saveChanges : t.entry.submit}</button>
+        {onCancel && <button type="button" onClick={onCancel}>{t.common.cancel}</button>}
+        {entry && <button type="button" className="danger" onClick={remove}>{t.common.delete}</button>}
       </div>
     </form>
   )

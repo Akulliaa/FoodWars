@@ -8,6 +8,8 @@ Weekly cooking duels between friends.
 4. Everyone **marks** the other plates (taste / presentation / creativity, 1–10) and leaves remarks.
 5. The admin closes the duel → podium, results and a league **leaderboard**. Every recipe stays in the league's history.
 
+The app is available in **French and English** (FR / EN switch in the menu, remembered per device). Every ingredient has its own hand-made illustration (`src/data/icons.ts`).
+
 Everything runs on free tiers, with no credit card and no subscription:
 
 | Piece | Service | Free tier |

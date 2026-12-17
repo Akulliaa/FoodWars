@@ -1,11 +1,7 @@
 import type { DuelStatus } from '../lib/types.ts'
-
-const LABEL: Record<DuelStatus, string> = {
-  open: '🔪 Cooking week',
-  judging: '⚖️ Judging',
-  closed: '🏁 Closed',
-}
+import { useI18n } from '../i18n/index.tsx'
 
 export default function StatusBadge({ status }: { status: DuelStatus }) {
-  return <span className={`badge badge-${status}`}>{LABEL[status]}</span>
+  const { t } = useI18n()
+  return <span className={`stamp stamp-${status}`}>{t.status[status]}</span>
 }

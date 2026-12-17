@@ -1,11 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../lib/auth.tsx'
 import { supabase, errMsg } from '../lib/supabase.ts'
-import CountrySelect from '../components/CountrySelect.tsx'
 import { emailToUsername } from '../lib/config.ts'
+import { useI18n } from '../i18n/index.tsx'
+import CountrySelect from '../components/CountrySelect.tsx'
+import ChefAvatar from '../components/ChefAvatar.tsx'
+import LangToggle from '../components/LangToggle.tsx'
 
 export default function ProfilePage() {
   const { session, profile, refreshProfile } = useAuth()
+  const { t } = useI18n()
   const [name, setName] = useState('')
   const [country, setCountry] = useState('FR')
   const [password, setPassword] = useState('')
@@ -23,12 +27,10 @@ export default function ProfilePage() {
     e.preventDefault()
     setMsg('')
     setError('')
-    const { error } = await supabase
-      .from('profiles')
-      .upsert({ id: session!.user.id, display_name: name.trim(), country })
+    const { error } = await supabase.from('profiles').upsert({ id: session!.user.id, display_name: name.trim(), country })
     if (error) return setError(errMsg(error))
     await refreshProfile()
-    setMsg('Profile saved.')
+    setMsg(t.profile.saved)
   }
 
   async function changePassword(e: FormEvent) {
@@ -38,34 +40,41 @@ export default function ProfilePage() {
     const { error } = await supabase.auth.updateUser({ password })
     if (error) return setError(errMsg(error))
     setPassword('')
-    setMsg('Password updated.')
+    setMsg(t.profile.passwordUpdated)
   }
 
   return (
     <div className="narrow">
-      <h1>Your profile</h1>
+      <div className="row center-y" style={{ gap: '1rem', marginTop: '1rem' }}>
+        <ChefAvatar id={session!.user.id} name={name || '?'} country={country} size={72} />
+        <h1>{t.profile.title}</h1>
+      </div>
       <form className="card stack" onSubmit={save}>
         <label>
-          Display name
+          {t.profile.displayName}
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
         </label>
         <label>
-          Country
+          {t.common.country}
           <CountrySelect value={country} onChange={setCountry} />
         </label>
-        <p className="muted small">Your country decides which ingredients are in season for you. New duels only pick ingredients in season for every member of the league.</p>
-        <button className="primary">Save</button>
+        <p className="muted small">{t.profile.countryHelp}</p>
+        <button className="primary">{t.common.save}</button>
       </form>
+      <div className="card row center-y space">
+        <span className="kicker">{t.profile.language}</span>
+        <LangToggle />
+      </div>
       <form className="card stack" onSubmit={changePassword}>
         <label>
-          New password
+          {t.profile.newPassword}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required autoComplete="new-password" />
         </label>
-        <button>Change password</button>
+        <button>{t.profile.changePassword}</button>
       </form>
       {msg && <p className="info">{msg}</p>}
       {error && <p className="error">{error}</p>}
-      <p className="muted small">Username: <strong>{emailToUsername(session?.user.email)}</strong> (you sign in with this; your display name above is what others see)</p>
+      <p className="muted small">{t.profile.username(emailToUsername(session?.user.email))}</p>
     </div>
   )
 }

@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth.tsx'
 import { supabase, errMsg, photoUrl } from '../lib/supabase.ts'
 import { fetchDuel, fetchEntries, fetchLeague, fetchRatings } from '../lib/api.ts'
 import { scoreEntries, type EntryScore } from '../lib/scoring.ts'
-import { dateTime, money, score, timeLeft } from '../lib/format.ts'
-import { getProduce, CATEGORY_LABEL } from '../data/produce.ts'
+import { dateTime, money, score } from '../lib/format.ts'
+import { useI18n } from '../i18n/index.tsx'
+import { getProduce, produceName } from '../data/produce.ts'
 import { getCountry } from '../data/countries.ts'
 import type { Duel, DuelStatus, Entry, League, Member, Profile, Rating } from '../lib/types.ts'
 import StatusBadge from '../components/StatusBadge.tsx'
 import EntryForm from '../components/EntryForm.tsx'
 import RatingForm from '../components/RatingForm.tsx'
+import IngredientIcon from '../components/IngredientIcon.tsx'
+import ChefAvatar from '../components/ChefAvatar.tsx'
+import Countdown from '../components/Countdown.tsx'
 
 interface Data {
   duel: Duel
@@ -25,6 +29,7 @@ interface Data {
 export default function DuelPage() {
   const { id } = useParams()
   const { session } = useAuth()
+  const { t, lang } = useI18n()
   const nav = useNavigate()
   const me = session!.user.id
   const [data, setData] = useState<Data | null>(null)
@@ -51,12 +56,13 @@ export default function DuelPage() {
   }, [load])
 
   if (error) return <p className="error">{error}</p>
-  if (!data) return <p className="muted">Loading…</p>
+  if (!data) return <p className="muted">{t.common.loading}</p>
 
   const { duel, league, members, profiles, entries, ratings, submitters } = data
   const isAdmin = members.some((m) => m.user_id === me && m.role === 'admin')
   const produce = getProduce(duel.ingredient_id)
-  const name = (uid: string) => profiles.get(uid)?.display_name ?? 'Unknown chef'
+  const ingredientName = produce ? produceName(produce, lang) : duel.ingredient_name
+  const name = (uid: string) => profiles.get(uid)?.display_name ?? t.common.unknownChef
   const myEntry = entries.find((e) => e.user_id === me) ?? null
   const scores = new Map<string, EntryScore>(scoreEntries(entries, ratings, duel.budget).map((s) => [s.entryId, s]))
   const reload = () => {
@@ -71,7 +77,7 @@ export default function DuelPage() {
   }
 
   async function deleteDuel() {
-    if (!confirm('Delete this duel and all its recipes and marks?')) return
+    if (!confirm(t.duel.confirmDelete)) return
     const { error } = await supabase.from('duels').delete().eq('id', duel.id)
     if (error) return setError(errMsg(error))
     nav(`/league/${league.id}`)
@@ -85,96 +91,114 @@ export default function DuelPage() {
 
   return (
     <div>
-      <Link to={`/league/${league.id}`} className="muted small">← {league.name}</Link>
+      <Link to={`/league/${league.id}`} className="back-link">← {league.name}</Link>
 
-      <div className="duel-hero card">
-        <span className="emoji huge">{produce?.emoji ?? '🍽️'}</span>
-        <div className="grow">
-          <p className="muted small">This week's ingredient {produce && `· ${CATEGORY_LABEL[produce.category]}`}</p>
-          <h1>{duel.ingredient_name}</h1>
-          <StatusBadge status={duel.status} />
-          <p>
-            💰 Budget <strong>{money(duel.budget, league.currency)}</strong> · ⏰ Cook by <strong>{dateTime(duel.cook_deadline)}</strong>
-            {duel.status === 'open' && <span className="muted"> ({timeLeft(duel.cook_deadline)})</span>}
-          </p>
+      <section className="arena rise">
+        <IngredientIcon id={duel.ingredient_id} burst alt={ingredientName} />
+        <div className="arena-info">
+          <div className="row center-y wrap">
+            <span className="kicker">{t.duel.kicker}</span>
+            <StatusBadge status={duel.status} />
+          </div>
+          <h1 className="arena-name steel-text">{ingredientName}</h1>
+          {produce && <span className="muted small">{t.categories[produce.category]}</span>}
+          <div className="arena-stats">
+            <div className="stat">
+              <span className="label">{t.duel.budget}</span>
+              <span className="value coin">💰 {money(duel.budget, league.currency)}</span>
+            </div>
+            <div className="stat">
+              <span className="label">{t.duel.cookBy}</span>
+              <span className="value">{dateTime(duel.cook_deadline)}</span>
+            </div>
+          </div>
+          {duel.status === 'open' && <Countdown to={duel.cook_deadline} />}
           <p className="muted small">
-            In season for {duel.countries.map((c) => getCountry(c)?.flag ?? c).join(' ')} · drawn among {duel.pool_size} ingredients
+            {t.duel.inSeasonFor} {duel.countries.map((c) => getCountry(c)?.flag ?? c).join(' ')} · {t.duel.drawnAmong(duel.pool_size)}
           </p>
         </div>
-      </div>
+      </section>
 
       {isAdmin && (
         <div className="admin-bar">
-          <span className="muted small">👑 Admin:</span>
-          {duel.status !== 'open' && <button onClick={() => setStatus('open')}>↩ Reopen cooking</button>}
-          {duel.status !== 'judging' && <button onClick={() => setStatus('judging')}>⚖️ Start judging</button>}
-          {duel.status !== 'closed' && <button className="primary" onClick={() => setStatus('closed')}>🏁 Close & reveal results</button>}
-          <button className="danger" onClick={deleteDuel}>Delete duel</button>
+          <span className="kicker">👑 {t.common.admin}</span>
+          {duel.status !== 'open' && <button onClick={() => setStatus('open')}>↩ {t.duel.reopen}</button>}
+          {duel.status !== 'judging' && <button onClick={() => setStatus('judging')}>⚖️ {t.duel.startJudging}</button>}
+          {duel.status !== 'closed' && <button className="primary" onClick={() => setStatus('closed')}>🏁 {t.duel.close}</button>}
+          <button className="danger" onClick={deleteDuel}>{t.duel.deleteDuel}</button>
         </div>
       )}
 
       {duel.status === 'open' && (
-        <section>
-          <h2>Your recipe</h2>
-          <p className="muted small">
-            Other chefs' recipes stay hidden until judging starts (admins too). Cook your plate before the deadline, then add a photo here.
-          </p>
-          <p className="small">
-            📝 Submitted: {submitters.length}/{members.length}
-            {missing.length > 0 && <span className="muted"> — waiting for {missing.map((m) => name(m.user_id)).join(', ')}</span>}
-          </p>
+        <>
+          <h2>⚔️ {t.duel.lineup}</h2>
+          <div className="lineup">
+            {members.map((m, i) => {
+              const ready = submitters.includes(m.user_id)
+              return (
+                <Fragment key={m.user_id}>
+                  {i > 0 && <span className="vs">VS</span>}
+                  <div className={`fighter ${ready ? 'ready' : 'waiting'}`}>
+                    <ChefAvatar id={m.user_id} name={name(m.user_id)} country={profiles.get(m.user_id)?.country} />
+                    <span className="fname">{name(m.user_id)}</span>
+                    <span className="fstate">{ready ? `✔ ${t.duel.ready}` : t.duel.cooking}</span>
+                  </div>
+                </Fragment>
+              )
+            })}
+          </div>
+
+          <h2>📝 {t.duel.yourRecipe}</h2>
+          <p className="muted small">{t.duel.hidden}</p>
           {myEntry && editing !== myEntry.id ? (
-            <EntryCard entry={myEntry} currency={league.currency} budget={duel.budget} author="You" onEdit={() => setEditing(myEntry.id)} />
+            <div className="entries">
+              <EntryCard entry={myEntry} currency={league.currency} budget={duel.budget} author={t.duel.you} onEdit={() => setEditing(myEntry.id)} />
+            </div>
           ) : (
-            <EntryForm duel={duel} currency={league.currency} entry={myEntry} ownerId={me} onSaved={reload} onCancel={myEntry ? () => setEditing(null) : undefined} />
+            <EntryForm duel={duel} ingredientName={ingredientName} currency={league.currency} entry={myEntry} ownerId={me} onSaved={reload} onCancel={myEntry ? () => setEditing(null) : undefined} />
           )}
-        </section>
+        </>
       )}
 
-      {duel.status === 'judging' && (
-        <p className="info">
-          ⚖️ Taste and mark every plate (except yours!). You've marked {myRatingCount}/{othersToRate.length}. Marks stay secret until the duel is closed.
-        </p>
-      )}
+      {duel.status === 'judging' && <p className="info">⚖️ {t.duel.judgingInfo(myRatingCount, othersToRate.length)}</p>}
 
       {duel.status === 'closed' && entries.length > 0 && <Podium entries={ordered} scores={scores} name={name} />}
 
       {duel.status !== 'open' && (
         <section>
-          <h2>{duel.status === 'closed' ? 'Results' : 'Plates'}</h2>
-          {entries.length === 0 && <p className="muted">No recipe submitted.</p>}
+          <h2>{duel.status === 'closed' ? `🏁 ${t.duel.results}` : `🍽️ ${t.duel.plates}`}</h2>
+          {entries.length === 0 && <p className="muted">{t.duel.noRecipe}</p>}
           <div className="entries">
-            {ordered
-              .map((e) =>
-                editing === e.id ? (
-                  <EntryForm key={e.id} duel={duel} currency={league.currency} entry={e} ownerId={e.user_id} onSaved={reload} onCancel={() => setEditing(null)} />
-                ) : (
-                  <EntryCard
-                    key={e.id}
-                    entry={e}
-                    currency={league.currency}
-                    budget={duel.budget}
-                    author={name(e.user_id)}
-                    score={duel.status === 'closed' ? scores.get(e.id) : undefined}
-                    onEdit={isAdmin ? () => setEditing(e.id) : undefined}
-                  >
-                    {duel.status === 'judging' && e.user_id !== me && (
-                      <RatingForm entryId={e.id} existing={ratings.find((r) => r.entry_id === e.id && r.rater_id === me)} onSaved={() => void load()} />
-                    )}
-                    {duel.status === 'closed' && <Comments ratings={ratings.filter((r) => r.entry_id === e.id)} name={name} />}
-                  </EntryCard>
-                ),
-              )}
+            {ordered.map((e) =>
+              editing === e.id ? (
+                <EntryForm key={e.id} duel={duel} ingredientName={ingredientName} currency={league.currency} entry={e} ownerId={e.user_id} onSaved={reload} onCancel={() => setEditing(null)} />
+              ) : (
+                <EntryCard
+                  key={e.id}
+                  entry={e}
+                  currency={league.currency}
+                  budget={duel.budget}
+                  author={name(e.user_id)}
+                  score={duel.status === 'closed' ? scores.get(e.id) : undefined}
+                  onEdit={isAdmin ? () => setEditing(e.id) : undefined}
+                >
+                  {duel.status === 'judging' && e.user_id !== me && (
+                    <RatingForm entryId={e.id} existing={ratings.find((r) => r.entry_id === e.id && r.rater_id === me)} onSaved={() => void load()} />
+                  )}
+                  {duel.status === 'closed' && <Comments ratings={ratings.filter((r) => r.entry_id === e.id)} name={name} />}
+                </EntryCard>
+              ),
+            )}
           </div>
           {isAdmin && missing.length > 0 && (
             <div className="muted small">
-              Missing recipes: {missing.map((m) => name(m.user_id)).join(', ')}.{' '}
+              {t.duel.missing} {missing.map((m) => name(m.user_id)).join(', ')}.{' '}
               {missing.map((m) =>
                 editing === `new:${m.user_id}` ? (
-                  <EntryForm key={m.user_id} duel={duel} currency={league.currency} entry={null} ownerId={m.user_id} onSaved={reload} onCancel={() => setEditing(null)} />
+                  <EntryForm key={m.user_id} duel={duel} ingredientName={ingredientName} currency={league.currency} entry={null} ownerId={m.user_id} onSaved={reload} onCancel={() => setEditing(null)} />
                 ) : (
                   <button key={m.user_id} className="link small" onClick={() => setEditing(`new:${m.user_id}`)}>
-                    + add for {name(m.user_id)}
+                    {t.duel.addFor(name(m.user_id))}
                   </button>
                 ),
               )}
@@ -201,52 +225,63 @@ function EntryCard({
   author: string
   score?: EntryScore
   onEdit?: () => void
-  children?: React.ReactNode
+  children?: ReactNode
 }) {
+  const { t } = useI18n()
   const url = photoUrl(entry.photo_path)
   const over = entry.cost != null && Number(entry.cost) > Number(budget)
+  const medal = s?.rank === 1 ? '🥇' : s?.rank === 2 ? '🥈' : s?.rank === 3 ? '🥉' : null
   return (
-    <article className="card entry">
-      {url ? (
-        <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={entry.title} className="photo" loading="lazy" /></a>
-      ) : (
-        <div className="photo placeholder">📷 No photo yet</div>
-      )}
-      <div className="entry-body stack">
-        <div className="row space">
-          <div>
-            <h3>{s?.rank === 1 && '🏆 '}{entry.title}</h3>
-            <p className="muted small">by {author}</p>
+    <article className="card entry rise">
+      <div className="entry-media">
+        {medal && <span className="rank-tag">{medal}</span>}
+        {s && s.votes > 0 && (
+          <div className="score-badge" title={t.duel.votes(s.votes)}>
+            <strong>{score(s.score)}</strong>
+            <span>/10</span>
           </div>
-          {s && (
-            <div className="score-box" title={`${s.votes} vote(s)`}>
-              <strong>{score(s.score)}</strong>
-              <span className="small muted">/10</span>
-            </div>
-          )}
+        )}
+        {url ? (
+          <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={entry.title} className="photo" loading="lazy" /></a>
+        ) : (
+          <div className="photo placeholder">📷 {t.duel.noPhoto}</div>
+        )}
+        <div className="caption">
+          <h3>{entry.title}</h3>
+          <span className="by">{t.duel.by(author)}</span>
         </div>
-        <p>
-          💰 {money(entry.cost, currency)} {over && <span className="warn">over budget</span>}
+      </div>
+      <div className="entry-body stack">
+        <p style={{ margin: 0 }}>
+          <span className="coin">💰 {money(entry.cost, currency)}</span>
+          {over && <span className="tag-over">{t.duel.overBudget}</span>}
         </p>
         {s && s.votes > 0 && (
-          <p className="small">
-            😋 {score(s.taste)} · 🎨 {score(s.presentation)} · 💡 {score(s.creativity)} <span className="muted">({s.votes} vote{s.votes > 1 ? 's' : ''})</span>
-          </p>
+          <div className="criteria">
+            <span>😋 <b>{score(s.taste)}</b></span>
+            <span>🎨 <b>{score(s.presentation)}</b></span>
+            <span>💡 <b>{score(s.creativity)}</b></span>
+            <span className="muted small">({t.duel.votes(s.votes)})</span>
+          </div>
         )}
         {entry.ingredients && (
           <details>
-            <summary>Ingredients</summary>
+            <summary>{t.duel.ingredients}</summary>
             <pre className="prewrap">{entry.ingredients}</pre>
           </details>
         )}
         {entry.steps && (
           <details>
-            <summary>Recipe</summary>
+            <summary>{t.duel.recipe}</summary>
             <pre className="prewrap">{entry.steps}</pre>
           </details>
         )}
         {entry.notes && <blockquote className="prewrap">{entry.notes}</blockquote>}
-        {onEdit && <button className="link small" onClick={onEdit}>✏️ Edit</button>}
+        {onEdit && (
+          <div>
+            <button className="link small" onClick={onEdit}>✏️ {t.common.edit}</button>
+          </div>
+        )}
         {children}
       </div>
     </article>
@@ -256,17 +291,22 @@ function EntryCard({
 function Podium({ entries, scores, name }: { entries: Entry[]; scores: Map<string, EntryScore>; name: (uid: string) => string }) {
   const top = entries.filter((e) => (scores.get(e.id)?.rank ?? 99) <= 3).slice(0, 3)
   if (top.length === 0) return null
-  const medal = ['🥇', '🥈', '🥉']
   return (
     <div className="podium">
       {top.map((e) => {
         const s = scores.get(e.id)!
         return (
-          <div key={e.id} className={`podium-step rank-${s.rank}`}>
-            <span className="emoji big">{medal[(s.rank ?? 1) - 1]}</span>
-            <strong>{name(e.user_id)}</strong>
-            <span className="small">{e.title}</span>
-            <span className="muted small">{score(s.score)}/10</span>
+          <div key={e.id} className={`podium-step rank-${s.rank} rise`}>
+            {s.rank === 1 && <span className="crown">👑</span>}
+            <ChefAvatar id={e.user_id} name={name(e.user_id)} />
+            <span className="pname">{name(e.user_id)}</span>
+            <span className="pdish">{e.title}</span>
+            <div className="pillar">
+              <span>
+                {s.rank}
+                <span className="pscore">{score(s.score)}/10</span>
+              </span>
+            </div>
           </div>
         )
       })}
@@ -275,14 +315,15 @@ function Podium({ entries, scores, name }: { entries: Entry[]; scores: Map<strin
 }
 
 function Comments({ ratings, name }: { ratings: Rating[]; name: (uid: string) => string }) {
+  const { t } = useI18n()
   const withText = ratings.filter((r) => r.comment.trim())
   if (withText.length === 0) return null
   return (
     <div className="comments">
-      <strong className="small">Judges' remarks</strong>
+      <span className="kicker">{t.duel.judgesRemarks}</span>
       {withText.map((r) => (
         <p key={r.id} className="small">
-          <strong>{name(r.rater_id)}</strong> ({((r.taste + r.presentation + r.creativity) / 3).toFixed(1)}): {r.comment}
+          <strong>{name(r.rater_id)}</strong> ({score((r.taste + r.presentation + r.creativity) / 3)}) — {r.comment}
         </p>
       ))}
     </div>

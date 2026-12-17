@@ -1,14 +1,20 @@
+import Logo from '../components/Logo.tsx'
+import LangToggle from '../components/LangToggle.tsx'
+import { useI18n } from '../i18n/index.tsx'
+
 export default function Setup() {
+  const { t } = useI18n()
   return (
     <main className="container narrow">
-      <h1>🍳 FoodWars — setup needed</h1>
-      <p>
-        The app isn't connected to a database yet. Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>
-        (locally in a <code>.env</code> file, or as GitHub repository variables for the deployed site).
-      </p>
-      <p>
-        See <code>README.md</code> in the repository for the 10-minute free setup.
-      </p>
+      <div className="hero">
+        <Logo big />
+        <div style={{ marginTop: '1rem' }}><LangToggle /></div>
+      </div>
+      <div className="card stack">
+        <h2>{t.setup.title}</h2>
+        <p>{t.setup.body}</p>
+        <p className="muted">{t.setup.readme}</p>
+      </div>
     </main>
   )
 }
