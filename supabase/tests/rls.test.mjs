@@ -58,7 +58,34 @@ await expect("open: admin does NOT see others entries", () => as(A, `select * fr
 await expect("submitters visible to members", () => as(B, `select * from duel_submitters($1)`, [did]), rows(2))
 await expect("submitters hidden from outsiders", () => as(C, `select * from duel_submitters($1)`, [did]), rows(0))
 await expect('open: B cannot rate yet', () => as(B, `insert into ratings (entry_id,rater_id,taste,presentation,creativity) values ('${ea}','${B}',5,5,5)`), denied)
+
+// Kitchen notebook: private to its owner (admins included) while cooking, revealed + locked from judging on
+const NOTEBOOK = {
+  purchases: { cols: 'name,price', vals: `'Leek',2.5`, edit: 'price=1' },
+  recipe_tests: { cols: 'title,recipe', vals: `'Tart v1','too salty'`, edit: `notes='x'` },
+}
+for (const [tb, { cols, vals, edit }] of Object.entries(NOTEBOOK)) {
+  const add = (u, owner) => as(u, `insert into ${tb} (duel_id,user_id,${cols}) values ('${did}','${owner}',${vals})`)
+  await expect(`open: B adds own ${tb}`, () => add(B, B), ok)
+  await expect(`open: admin adds own ${tb}`, () => add(A, A), ok)
+  await expect(`open: B cannot add ${tb} for A`, () => add(B, A), denied)
+  await expect(`open: admin cannot add ${tb} for B`, () => add(A, B), denied)
+  await expect(`outsider cannot add ${tb}`, () => add(C, C), denied)
+  await expect(`open: B only sees own ${tb}`, () => as(B, `select * from ${tb}`), (r, e) => !e && r.length === 1 && r[0].user_id === B)
+  await expect(`open: admin does NOT see B's ${tb}`, () => as(A, `select * from ${tb} where user_id='${B}'`), rows(0))
+  await expect(`open: B edits own ${tb}`, () => as(B, `update ${tb} set ${edit} where user_id='${B}' returning *`), rows(1))
+  await expect(`open: admin cannot edit B's ${tb}`, () => as(A, `update ${tb} set ${edit} where user_id='${B}' returning *`), rows(0))
+  await expect(`open: B cannot hand own ${tb} to A`, () => as(B, `update ${tb} set user_id='${A}' where user_id='${B}'`), denied)
+}
+await expect('negative price rejected', () => as(B, `insert into purchases (duel_id,user_id,name,price) values ('${did}','${B}','x',-1)`), denied)
 await as(A, `update duels set status='judging' where id='${did}'`)
+for (const [tb, { cols, vals, edit }] of Object.entries(NOTEBOOK)) {
+  await expect(`judging: B sees everyone's ${tb}`, () => as(B, `select * from ${tb}`), rows(2))
+  await expect(`judging: outsider sees no ${tb}`, () => as(C, `select * from ${tb}`), rows(0))
+  await expect(`judging: ${tb} locked (insert)`, () => as(B, `insert into ${tb} (duel_id,user_id,${cols}) values ('${did}','${B}',${vals})`), denied)
+  await expect(`judging: ${tb} locked (update)`, () => as(B, `update ${tb} set ${edit} returning *`), rows(0))
+  await expect(`judging: ${tb} locked (delete)`, () => as(B, `delete from ${tb} returning *`), rows(0))
+}
 await expect('judging: B sees all entries', () => as(B, `select * from entries`), rows(2))
 await expect('judging: B cannot edit own entry', () => as(B, `update entries set title='z' where id='${eb}' returning *`), rows(0))
 await expect('judging: admin can edit B entry', () => as(A, `update entries set notes='photo added' where id='${eb}' returning *`), rows(1))
@@ -78,9 +105,11 @@ await expect('storage: upload in other folder denied', () => as(B, `insert into 
 await expect('B leaves league', () => as(B, `delete from league_members where user_id='${B}' returning *`), rows(1))
 await expect('B no longer sees duels', () => as(B, `select * from duels`), rows(0))
 await expect('schema re-run is idempotent', () => db.exec(fs.readFileSync(SCHEMA, 'utf8')), ok)
+await expect('schema re-run keeps the data', async () => (await db.query('select * from purchases')).rows, rows(2))
 await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); set role anon;`)
 await expect('anon: duels readable but empty (keep-alive)', async () => (await db.query('select * from duels')).rows, rows(0))
 await expect('anon: cannot read profiles', () => db.query('select * from profiles'), denied)
+await expect('anon: cannot read purchases', () => db.query('select * from purchases'), denied)
 await expect('anon: cannot call join_league', () => db.query(`select join_league('${code}')`), denied)
 await db.exec('reset role')
 console.log(`\n${pass} passed, ${fail} failed`)

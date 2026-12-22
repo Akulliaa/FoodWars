@@ -4,7 +4,8 @@ import { useAuth } from '../lib/auth.tsx'
 import { useI18n } from '../i18n/index.tsx'
 import { compressImage } from '../lib/image.ts'
 import { money } from '../lib/format.ts'
-import type { Duel, Entry } from '../lib/types.ts'
+import { dishCost, mergeIngredients } from '../lib/notebook.ts'
+import type { Duel, Entry, Purchase } from '../lib/types.ts'
 
 interface Props {
   duel: Duel
@@ -15,11 +16,13 @@ interface Props {
   entry: Entry | null
   /** whose entry this is (admins can fill in for someone else) */
   ownerId: string
+  /** the owner's shopping list, to fill in the ingredients and the cost */
+  purchases?: Purchase[]
   onSaved: () => void
   onCancel?: () => void
 }
 
-export default function EntryForm({ duel, ingredientName, currency, entry, ownerId, onSaved, onCancel }: Props) {
+export default function EntryForm({ duel, ingredientName, currency, entry, ownerId, purchases = [], onSaved, onCancel }: Props) {
   const { session } = useAuth()
   const { t } = useI18n()
   const me = session!.user.id
@@ -33,6 +36,7 @@ export default function EntryForm({ duel, ingredientName, currency, entry, owner
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
 
+  const hasDishItems = purchases.some((p) => p.in_dish)
   const overBudget = cost !== '' && Number(cost) > Number(duel.budget)
 
   async function uploadPhoto(file: File) {
@@ -100,6 +104,11 @@ export default function EntryForm({ duel, ingredientName, currency, entry, owner
         {t.entry.ingredients}
         <textarea rows={5} value={ingredients} onChange={(e) => setIngredients(e.target.value)} placeholder={t.entry.ingredientsPlaceholder(ingredientName)} />
       </label>
+      {hasDishItems && (
+        <button type="button" className="link fill" onClick={() => setIngredients(mergeIngredients(ingredients, purchases, (n) => money(n, currency)))}>
+          🛒 {t.notebook.importIngredients}
+        </button>
+      )}
       <label>
         {t.entry.steps}
         <textarea rows={6} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder={'1. …\n2. …'} />
@@ -108,6 +117,11 @@ export default function EntryForm({ duel, ingredientName, currency, entry, owner
         {t.entry.cost(currency, money(duel.budget, currency))}
         <input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} />
       </label>
+      {hasDishItems && (
+        <button type="button" className="link fill" onClick={() => setCost(String(dishCost(purchases)))}>
+          🛒 {t.notebook.useDishCost(money(dishCost(purchases), currency))}
+        </button>
+      )}
       {overBudget && <p className="warn">⚠️ {t.entry.overBudgetWarn}</p>}
       <label>
         {t.entry.notes}

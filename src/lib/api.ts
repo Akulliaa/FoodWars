@@ -1,5 +1,5 @@
 import { supabase } from './supabase.ts'
-import type { Duel, Entry, League, Member, Profile, Rating } from './types.ts'
+import type { Duel, Entry, League, Member, Profile, Purchase, Rating, RecipeTest } from './types.ts'
 
 async function unwrap<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<T> {
   const { data, error } = await p
@@ -36,3 +36,43 @@ export const fetchRatings = (entryIds: string[]) =>
   entryIds.length === 0
     ? Promise.resolve([] as Rating[])
     : unwrap<Rating[]>(supabase.from('ratings').select('*').in('entry_id', entryIds))
+
+export interface Notebook {
+  purchases: Purchase[]
+  tests: RecipeTest[]
+}
+
+/** Shopping lists + tested recipes of a duel. RLS only returns our own while it's open.
+ *  null = the database hasn't been updated with the latest schema.sql yet (the rest of the duel still works). */
+export async function fetchNotebook(duelId: string): Promise<Notebook | null> {
+  try {
+    const [purchases, tests] = await Promise.all([
+      unwrap<Purchase[]>(supabase.from('purchases').select('*').eq('duel_id', duelId).order('created_at')),
+      unwrap<RecipeTest[]>(supabase.from('recipe_tests').select('*').eq('duel_id', duelId).order('created_at')),
+    ])
+    return { purchases, tests }
+  } catch (e) {
+    const code = (e as { code?: string } | null)?.code
+    if (code === 'PGRST205' || code === '42P01') return null // table not found
+    throw e
+  }
+}
+
+export type NotebookTable = 'purchases' | 'recipe_tests'
+/** What a write ended with: 'locked' = judging started in the meantime, so the security rules refused it. */
+export type WriteResult = 'ok' | 'locked'
+
+async function write(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<WriteResult> {
+  try {
+    // updates/deletes refused by row level security aren't errors, they just touch no row
+    return (await unwrap<unknown[]>(q)).length > 0 ? 'ok' : 'locked'
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code === '42501') return 'locked'
+    throw e
+  }
+}
+
+export const saveNote = (table: NotebookTable, id: string | null, row: Partial<Purchase> | Partial<RecipeTest>) =>
+  write(id ? supabase.from(table).update(row).eq('id', id).select('id') : supabase.from(table).insert(row).select('id'))
+
+export const deleteNote = (table: NotebookTable, id: string) => write(supabase.from(table).delete().eq('id', id).select('id'))

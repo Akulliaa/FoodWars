@@ -62,3 +62,27 @@ export interface Rating {
   comment: string
   created_at: string
 }
+
+/** Something a chef bought for a duel. Private to them until judging starts. */
+export interface Purchase {
+  id: string
+  duel_id: string
+  user_id: string
+  name: string
+  quantity: string
+  price: number
+  /** false = bought for a trial run only, not part of the final dish's cost */
+  in_dish: boolean
+  created_at: string
+}
+
+/** A recipe tried out before the final plate. Private to its chef until judging starts. */
+export interface RecipeTest {
+  id: string
+  duel_id: string
+  user_id: string
+  title: string
+  recipe: string
+  notes: string
+  created_at: string
+}

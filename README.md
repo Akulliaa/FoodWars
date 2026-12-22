@@ -27,6 +27,13 @@ Everything runs on free tiers, with no credit card and no subscription:
 | ⚖️ **Judging** (`judging`) | The admin starts judging once everyone has cooked. All plates become visible and each chef marks the others' plates (not their own). Marks stay secret. Recipes are locked, but admins can still fix them or add photos. |
 | 🏁 **Closed** (`closed`) | All marks and remarks are revealed, with a podium. Points go into the league leaderboard (1st = 5, 2nd = 3, 3rd = 2, took part = 1). |
 
+**Kitchen notebook:** during cooking week, each chef has a private notebook on the duel page:
+
+- 🛒 **Shopping list**: every ingredient bought, with its quantity and price. Untick *In the final dish* for things only bought for a test, so they don't count towards the budget. The recipe form can pull its ingredients and cost from this list.
+- 🧪 **Tested recipes**: a log of each attempt and how it turned out.
+
+It follows the same secrecy rule as the recipes: nobody else can read it (admins included) until judging starts. Then it's shown to the league next to each plate, and locked.
+
 **Budget rule:** a dish whose declared cost is over the budget is ranked after every in-budget dish.
 
 **Ingredient draw:** the admin chooses the categories (vegetables, fruit, mushrooms, seafood, herbs, nuts) and the deadline, then draws an ingredient. The pool only contains ingredients that are in season in **every member's country** for **every month the duel covers** (a week can straddle two months). The last 10 ingredients of the league are avoided. The seasonal calendar lives in [`src/data/produce.ts`](src/data/produce.ts). It has temperate and mediterranean calendars, and southern-hemisphere countries have their seasons flipped. Edit that file to add ingredients or tweak months. You can browse it in the app under **In season**.
@@ -55,6 +62,10 @@ Everything runs on free tiers, with no credit card and no subscription:
 3. Push to `main`. The *Deploy to GitHub Pages* workflow runs the tests, builds the app and publishes it at **https://akulliaa.github.io/FoodWars/**.
 
 The *Keep Supabase awake* workflow pings the database every 3 days, because free projects are paused after 7 days without activity. If it does get paused, you can restore it with one click in the Supabase dashboard.
+
+### Updating an existing installation
+
+When `supabase/schema.sql` changes, paste the whole file in the **SQL Editor** and **Run** it again. It only adds what's missing and keeps your data. Until that's done, the app still works but shows a notice instead of the kitchen notebook.
 
 ### 3. Play
 
@@ -92,6 +103,6 @@ Stack: Vite + React + TypeScript, `@supabase/supabase-js`, hash routing (works o
 src/data/        seasonal produce calendar, countries, draw logic (+ tests)
 src/lib/         supabase client, auth context, scoring, image compression
 src/pages/       Login, Home (leagues), League, Duel, Season, Profile
-src/components/  DrawPanel, EntryForm, RatingForm, …
+src/components/  DrawPanel, EntryForm, ShoppingList, TestLog, RatingForm, …
 supabase/        schema.sql (tables + row level security + storage) and its tests
 ```

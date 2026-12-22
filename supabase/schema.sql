@@ -1,5 +1,6 @@
 -- FoodWars database schema for Supabase (free tier).
 -- Run this whole file once in: Supabase dashboard → SQL Editor → New query → Run.
+-- Run it again after an update of the app: it only adds what is missing, existing data is kept.
 -- It is idempotent-ish for tables (IF NOT EXISTS) but policies are recreated.
 
 -- ============================================================
@@ -73,6 +74,32 @@ create table if not exists public.ratings (
   created_at timestamptz not null default now(),
   unique (entry_id, rater_id)
 );
+
+-- Kitchen notebook (1/2): everything a chef bought for a duel, with the price paid.
+create table if not exists public.purchases (
+  id uuid primary key default gen_random_uuid(),
+  duel_id uuid not null references public.duels (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 80),
+  quantity text not null default '' check (char_length(quantity) <= 40),
+  price numeric(8, 2) not null check (price >= 0),
+  -- false = only bought for a trial run, so it doesn't count towards the cost of the final dish
+  in_dish boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists purchases_duel_idx on public.purchases (duel_id, user_id);
+
+-- Kitchen notebook (2/2): recipes tested before the final plate.
+create table if not exists public.recipe_tests (
+  id uuid primary key default gen_random_uuid(),
+  duel_id uuid not null references public.duels (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 120),
+  recipe text not null default '',
+  notes text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists recipe_tests_duel_idx on public.recipe_tests (duel_id, user_id);
 
 -- ============================================================
 -- Helper functions (security definer → avoid RLS recursion)
@@ -193,6 +220,8 @@ alter table public.league_members enable row level security;
 alter table public.duels enable row level security;
 alter table public.entries enable row level security;
 alter table public.ratings enable row level security;
+alter table public.purchases enable row level security;
+alter table public.recipe_tests enable row level security;
 
 -- profiles: visible to yourself and people you share a league with; editable by yourself
 drop policy if exists profiles_select on public.profiles;
@@ -281,6 +310,47 @@ create policy ratings_delete on public.ratings for delete to authenticated using
   rater_id = auth.uid() and public.duel_status(public.entry_duel(entry_id)) = 'judging'
 );
 
+-- kitchen notebook (purchases + tested recipes): same secrecy as recipes. While a duel is "open" only the
+-- owner sees and edits theirs (admins can't peek); once judging starts it's revealed to the league and locked.
+drop policy if exists purchases_select on public.purchases;
+create policy purchases_select on public.purchases for select to authenticated using (
+  public.is_member(public.duel_league(duel_id))
+  and (user_id = auth.uid() or public.duel_status(duel_id) <> 'open')
+);
+drop policy if exists purchases_insert on public.purchases;
+create policy purchases_insert on public.purchases for insert to authenticated with check (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists purchases_update on public.purchases;
+create policy purchases_update on public.purchases for update to authenticated using (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+) with check (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists purchases_delete on public.purchases;
+create policy purchases_delete on public.purchases for delete to authenticated using (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists recipe_tests_select on public.recipe_tests;
+create policy recipe_tests_select on public.recipe_tests for select to authenticated using (
+  public.is_member(public.duel_league(duel_id))
+  and (user_id = auth.uid() or public.duel_status(duel_id) <> 'open')
+);
+drop policy if exists recipe_tests_insert on public.recipe_tests;
+create policy recipe_tests_insert on public.recipe_tests for insert to authenticated with check (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists recipe_tests_update on public.recipe_tests;
+create policy recipe_tests_update on public.recipe_tests for update to authenticated using (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+) with check (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists recipe_tests_delete on public.recipe_tests;
+create policy recipe_tests_delete on public.recipe_tests for delete to authenticated using (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+
 -- ============================================================
 -- Table privileges
 -- New Supabase projects no longer expose public tables to the API automatically,
@@ -289,7 +359,8 @@ create policy ratings_delete on public.ratings for delete to authenticated using
 
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on
-  public.profiles, public.leagues, public.league_members, public.duels, public.entries, public.ratings
+  public.profiles, public.leagues, public.league_members, public.duels, public.entries, public.ratings,
+  public.purchases, public.recipe_tests
   to authenticated;
 -- anon only needs this for the keep-alive ping (RLS returns no rows to anon)
 grant select on public.duels to anon;

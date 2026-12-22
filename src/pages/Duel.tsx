@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'reac
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth.tsx'
 import { supabase, errMsg, photoUrl } from '../lib/supabase.ts'
-import { fetchDuel, fetchEntries, fetchLeague, fetchRatings } from '../lib/api.ts'
+import { fetchDuel, fetchEntries, fetchLeague, fetchNotebook, fetchRatings, type Notebook } from '../lib/api.ts'
 import { scoreEntries, type EntryScore } from '../lib/scoring.ts'
 import { dateTime, money, score } from '../lib/format.ts'
 import { useI18n } from '../i18n/index.tsx'
@@ -11,8 +11,11 @@ import { getCountry } from '../data/countries.ts'
 import type { Duel, DuelStatus, Entry, League, Member, Profile, Rating } from '../lib/types.ts'
 import StatusBadge from '../components/StatusBadge.tsx'
 import EntryForm from '../components/EntryForm.tsx'
+import ShoppingList from '../components/ShoppingList.tsx'
+import TestLog from '../components/TestLog.tsx'
 import RatingForm from '../components/RatingForm.tsx'
 import IngredientIcon from '../components/IngredientIcon.tsx'
+import NotebookDetails from '../components/NotebookDetails.tsx'
 import ChefAvatar from '../components/ChefAvatar.tsx'
 import Countdown from '../components/Countdown.tsx'
 
@@ -24,6 +27,8 @@ interface Data {
   entries: Entry[]
   ratings: Rating[]
   submitters: string[]
+  /** null = tables missing, schema.sql must be run again */
+  notebook: Notebook | null
 }
 
 export default function DuelPage() {
@@ -39,13 +44,14 @@ export default function DuelPage() {
   const load = useCallback(async () => {
     try {
       const duel = await fetchDuel(id!)
-      const [{ league, members, profiles }, entries, sub] = await Promise.all([
+      const [{ league, members, profiles }, entries, sub, notebook] = await Promise.all([
         fetchLeague(duel.league_id),
         fetchEntries([duel.id]),
         supabase.rpc('duel_submitters', { p_duel: duel.id }),
+        fetchNotebook(duel.id),
       ])
       const ratings = await fetchRatings(entries.map((e) => e.id))
-      setData({ duel, league, members, profiles, entries, ratings, submitters: (sub.data as string[] | null) ?? [] })
+      setData({ duel, league, members, profiles, entries, ratings, submitters: (sub.data as string[] | null) ?? [], notebook })
     } catch (e) {
       setError(errMsg(e))
     }
@@ -58,7 +64,7 @@ export default function DuelPage() {
   if (error) return <p className="error">{error}</p>
   if (!data) return <p className="muted">{t.common.loading}</p>
 
-  const { duel, league, members, profiles, entries, ratings, submitters } = data
+  const { duel, league, members, profiles, entries, ratings, submitters, notebook } = data
   const isAdmin = members.some((m) => m.user_id === me && m.role === 'admin')
   const produce = getProduce(duel.ingredient_id)
   const ingredientName = produce ? produceName(produce, lang) : duel.ingredient_name
@@ -69,6 +75,16 @@ export default function DuelPage() {
     setEditing(null)
     void load()
   }
+
+  const refreshNotebook = async () => {
+    const notebook = await fetchNotebook(duel.id)
+    setData((d) => d && { ...d, notebook })
+  }
+  const notesOf = (uid: string): Notebook => ({
+    purchases: notebook?.purchases.filter((p) => p.user_id === uid) ?? [],
+    tests: notebook?.tests.filter((x) => x.user_id === uid) ?? [],
+  })
+  const mine = notesOf(me)
 
   async function setStatus(status: DuelStatus) {
     const { error } = await supabase.from('duels').update({ status }).eq('id', duel.id)
@@ -87,6 +103,10 @@ export default function DuelPage() {
   const myRatingCount = ratings.filter((r) => r.rater_id === me).length
   const ordered =
     duel.status === 'closed' ? [...entries].sort((a, b) => (scores.get(a.id)?.rank ?? 999) - (scores.get(b.id)?.rank ?? 999)) : entries
+  // chefs who shopped or tested but never handed in a plate
+  const noPlate = [...new Set([...(notebook?.purchases ?? []), ...(notebook?.tests ?? [])].map((x) => x.user_id))].filter(
+    (uid) => !entries.some((e) => e.user_id === uid),
+  )
   const missing = members.filter((m) => !submitters.includes(m.user_id))
 
   return (
@@ -148,6 +168,19 @@ export default function DuelPage() {
             })}
           </div>
 
+          <h2>📓 {t.notebook.title}</h2>
+          {notebook ? (
+            <>
+              <p className="muted small">🔒 {t.notebook.hidden}</p>
+              <div className="grid two notebook">
+                <ShoppingList duel={duel} currency={league.currency} items={mine.purchases} ingredientName={ingredientName} onChanged={refreshNotebook} />
+                <TestLog duel={duel} tests={mine.tests} onChanged={refreshNotebook} />
+              </div>
+            </>
+          ) : (
+            <p className="warn small">⚠️ {t.notebook.needsUpdate}</p>
+          )}
+
           <h2>📝 {t.duel.yourRecipe}</h2>
           <p className="muted small">{t.duel.hidden}</p>
           {myEntry && editing !== myEntry.id ? (
@@ -155,7 +188,7 @@ export default function DuelPage() {
               <EntryCard entry={myEntry} currency={league.currency} budget={duel.budget} author={t.duel.you} onEdit={() => setEditing(myEntry.id)} />
             </div>
           ) : (
-            <EntryForm duel={duel} ingredientName={ingredientName} currency={league.currency} entry={myEntry} ownerId={me} onSaved={reload} onCancel={myEntry ? () => setEditing(null) : undefined} />
+            <EntryForm duel={duel} ingredientName={ingredientName} currency={league.currency} entry={myEntry} ownerId={me} purchases={mine.purchases} onSaved={reload} onCancel={myEntry ? () => setEditing(null) : undefined} />
           )}
         </>
       )}
@@ -171,7 +204,7 @@ export default function DuelPage() {
           <div className="entries">
             {ordered.map((e) =>
               editing === e.id ? (
-                <EntryForm key={e.id} duel={duel} ingredientName={ingredientName} currency={league.currency} entry={e} ownerId={e.user_id} onSaved={reload} onCancel={() => setEditing(null)} />
+                <EntryForm key={e.id} duel={duel} ingredientName={ingredientName} currency={league.currency} entry={e} ownerId={e.user_id} purchases={notesOf(e.user_id).purchases} onSaved={reload} onCancel={() => setEditing(null)} />
               ) : (
                 <EntryCard
                   key={e.id}
@@ -180,6 +213,7 @@ export default function DuelPage() {
                   budget={duel.budget}
                   author={name(e.user_id)}
                   score={duel.status === 'closed' ? scores.get(e.id) : undefined}
+                  notes={notesOf(e.user_id)}
                   onEdit={isAdmin ? () => setEditing(e.id) : undefined}
                 >
                   {duel.status === 'judging' && e.user_id !== me && (
@@ -190,12 +224,18 @@ export default function DuelPage() {
               ),
             )}
           </div>
+          {noPlate.map((uid) => (
+            <div key={uid} className="card stack">
+              <strong>📓 {t.notebook.noPlate(name(uid))}</strong>
+              <NotebookDetails notes={notesOf(uid)} currency={league.currency} />
+            </div>
+          ))}
           {isAdmin && missing.length > 0 && (
             <div className="muted small">
               {t.duel.missing} {missing.map((m) => name(m.user_id)).join(', ')}.{' '}
               {missing.map((m) =>
                 editing === `new:${m.user_id}` ? (
-                  <EntryForm key={m.user_id} duel={duel} ingredientName={ingredientName} currency={league.currency} entry={null} ownerId={m.user_id} onSaved={reload} onCancel={() => setEditing(null)} />
+                  <EntryForm key={m.user_id} duel={duel} ingredientName={ingredientName} currency={league.currency} entry={null} ownerId={m.user_id} purchases={notesOf(m.user_id).purchases} onSaved={reload} onCancel={() => setEditing(null)} />
                 ) : (
                   <button key={m.user_id} className="link small" onClick={() => setEditing(`new:${m.user_id}`)}>
                     {t.duel.addFor(name(m.user_id))}
@@ -216,6 +256,7 @@ function EntryCard({
   budget,
   author,
   score: s,
+  notes,
   onEdit,
   children,
 }: {
@@ -224,6 +265,8 @@ function EntryCard({
   budget: number
   author: string
   score?: EntryScore
+  /** the chef's shopping list + tests, shown once revealed */
+  notes?: Notebook
   onEdit?: () => void
   children?: ReactNode
 }) {
@@ -276,6 +319,7 @@ function EntryCard({
             <pre className="prewrap">{entry.steps}</pre>
           </details>
         )}
+        {notes && <NotebookDetails notes={notes} currency={currency} />}
         {entry.notes && <blockquote className="prewrap">{entry.notes}</blockquote>}
         {onEdit && (
           <div>
