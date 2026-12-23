@@ -358,6 +358,10 @@ button.link.danger:hover:not(:disabled) { background: none; color: var(--red); }
 .shopping li.editing { background: rgba(255, 122, 0, 0.12); }
 .shopping .grow { min-width: 0; overflow-wrap: anywhere; }
 .shopping input { accent-color: var(--fire-2); width: 1.1rem; height: 1.1rem; flex: none; }
+.shopping li.idea { flex-wrap: wrap; }
+.shopping .idea .grow { flex: 1 1 0; }
+.shopping .idea-more { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
+.shopping .idea-more input { width: 100%; height: auto; }
 .totals { display: flex; gap: 1.6rem; flex-wrap: wrap; }
 .totals .over { color: var(--red); }
 .note-form { border-top: 1px dashed var(--line-2); padding-top: 0.9rem; }

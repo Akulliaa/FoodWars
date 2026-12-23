@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { errMsg } from '../lib/supabase.ts'
-import { deleteNote, saveNote, type WriteResult } from '../lib/api.ts'
+import { deleteNote, saveNote } from '../lib/api.ts'
 import { useAuth } from '../lib/auth.tsx'
+import { useNoteAction } from '../lib/useNoteAction.ts'
 import { useI18n } from '../i18n/index.tsx'
 import type { Duel, RecipeTest } from '../lib/types.ts'
 import { TestItem } from './NotebookDetails.tsx'
@@ -13,8 +13,7 @@ export default function TestLog({ duel, tests, onChanged }: { duel: Duel; tests:
   const [title, setTitle] = useState('')
   const [recipe, setRecipe] = useState('')
   const [notes, setNotes] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { busy, error, run } = useNoteAction(onChanged)
 
   function open(x: RecipeTest | 'new' | null) {
     const from = x === 'new' ? null : x
@@ -22,23 +21,6 @@ export default function TestLog({ duel, tests, onChanged }: { duel: Duel; tests:
     setTitle(from?.title ?? '')
     setRecipe(from?.recipe ?? '')
     setNotes(from?.notes ?? '')
-    setError('')
-  }
-
-  async function run(action: () => Promise<WriteResult>, done: () => void) {
-    setBusy(true)
-    setError('')
-    try {
-      if ((await action()) === 'locked') setError(t.notebook.locked)
-      else {
-        done()
-        await onChanged()
-      }
-    } catch (e) {
-      setError(errMsg(e))
-    } finally {
-      setBusy(false)
-    }
   }
 
   function save(e: FormEvent) {
@@ -50,7 +32,7 @@ export default function TestLog({ duel, tests, onChanged }: { duel: Duel; tests:
 
   function remove(x: RecipeTest) {
     if (!confirm(t.notebook.confirmDeleteTest)) return
-    void run(() => deleteNote('recipe_tests', x.id), () => {})
+    void run(() => deleteNote('recipe_tests', x.id))
   }
 
   const form = (

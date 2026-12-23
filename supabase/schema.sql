@@ -75,7 +75,7 @@ create table if not exists public.ratings (
   unique (entry_id, rater_id)
 );
 
--- Kitchen notebook (1/2): everything a chef bought for a duel, with the price paid.
+-- Kitchen notebook (1/3): everything a chef bought for a duel, with the price paid.
 create table if not exists public.purchases (
   id uuid primary key default gen_random_uuid(),
   duel_id uuid not null references public.duels (id) on delete cascade,
@@ -89,7 +89,7 @@ create table if not exists public.purchases (
 );
 create index if not exists purchases_duel_idx on public.purchases (duel_id, user_id);
 
--- Kitchen notebook (2/2): recipes tested before the final plate.
+-- Kitchen notebook (2/3): recipes tested before the final plate.
 create table if not exists public.recipe_tests (
   id uuid primary key default gen_random_uuid(),
   duel_id uuid not null references public.duels (id) on delete cascade,
@@ -100,6 +100,19 @@ create table if not exists public.recipe_tests (
   created_at timestamptz not null default now()
 );
 create index if not exists recipe_tests_duel_idx on public.recipe_tests (duel_id, user_id);
+
+-- Kitchen notebook (3/3): to-do list of ideas to try (no recipe), marked out of 10 once tried.
+create table if not exists public.ideas (
+  id uuid primary key default gen_random_uuid(),
+  duel_id uuid not null references public.duels (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 200),
+  done boolean not null default false,
+  score smallint check (score between 1 and 10),
+  feedback text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists ideas_duel_idx on public.ideas (duel_id, user_id);
 
 -- ============================================================
 -- Helper functions (security definer → avoid RLS recursion)
@@ -222,6 +235,7 @@ alter table public.entries enable row level security;
 alter table public.ratings enable row level security;
 alter table public.purchases enable row level security;
 alter table public.recipe_tests enable row level security;
+alter table public.ideas enable row level security;
 
 -- profiles: visible to yourself and people you share a league with; editable by yourself
 drop policy if exists profiles_select on public.profiles;
@@ -310,7 +324,7 @@ create policy ratings_delete on public.ratings for delete to authenticated using
   rater_id = auth.uid() and public.duel_status(public.entry_duel(entry_id)) = 'judging'
 );
 
--- kitchen notebook (purchases + tested recipes): same secrecy as recipes. While a duel is "open" only the
+-- kitchen notebook (purchases + tested recipes + ideas): same secrecy as recipes. While a duel is "open" only the
 -- owner sees and edits theirs (admins can't peek); once judging starts it's revealed to the league and locked.
 drop policy if exists purchases_select on public.purchases;
 create policy purchases_select on public.purchases for select to authenticated using (
@@ -350,6 +364,25 @@ drop policy if exists recipe_tests_delete on public.recipe_tests;
 create policy recipe_tests_delete on public.recipe_tests for delete to authenticated using (
   user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
 );
+drop policy if exists ideas_select on public.ideas;
+create policy ideas_select on public.ideas for select to authenticated using (
+  public.is_member(public.duel_league(duel_id))
+  and (user_id = auth.uid() or public.duel_status(duel_id) <> 'open')
+);
+drop policy if exists ideas_insert on public.ideas;
+create policy ideas_insert on public.ideas for insert to authenticated with check (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists ideas_update on public.ideas;
+create policy ideas_update on public.ideas for update to authenticated using (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+) with check (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
+drop policy if exists ideas_delete on public.ideas;
+create policy ideas_delete on public.ideas for delete to authenticated using (
+  user_id = auth.uid() and public.is_member(public.duel_league(duel_id)) and public.duel_status(duel_id) = 'open'
+);
 
 -- ============================================================
 -- Table privileges
@@ -360,7 +393,7 @@ create policy recipe_tests_delete on public.recipe_tests for delete to authentic
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on
   public.profiles, public.leagues, public.league_members, public.duels, public.entries, public.ratings,
-  public.purchases, public.recipe_tests
+  public.purchases, public.recipe_tests, public.ideas
   to authenticated;
 -- anon only needs this for the keep-alive ping (RLS returns no rows to anon)
 grant select on public.duels to anon;

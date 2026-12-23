@@ -86,3 +86,16 @@ export interface RecipeTest {
   notes: string
   created_at: string
 }
+
+/** Something a chef wants to try, without a recipe. Private to them until judging starts. */
+export interface Idea {
+  id: string
+  duel_id: string
+  user_id: string
+  title: string
+  done: boolean
+  /** 1..10, null until marked */
+  score: number | null
+  feedback: string
+  created_at: string
+}

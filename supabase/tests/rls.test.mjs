@@ -63,6 +63,7 @@ await expect('open: B cannot rate yet', () => as(B, `insert into ratings (entry_
 const NOTEBOOK = {
   purchases: { cols: 'name,price', vals: `'Leek',2.5`, edit: 'price=1' },
   recipe_tests: { cols: 'title,recipe', vals: `'Tart v1','too salty'`, edit: `notes='x'` },
+  ideas: { cols: 'title', vals: `'Leek ice cream'`, edit: `done=true, score=7, feedback='nice'` },
 }
 for (const [tb, { cols, vals, edit }] of Object.entries(NOTEBOOK)) {
   const add = (u, owner) => as(u, `insert into ${tb} (duel_id,user_id,${cols}) values ('${did}','${owner}',${vals})`)
@@ -77,6 +78,7 @@ for (const [tb, { cols, vals, edit }] of Object.entries(NOTEBOOK)) {
   await expect(`open: admin cannot edit B's ${tb}`, () => as(A, `update ${tb} set ${edit} where user_id='${B}' returning *`), rows(0))
   await expect(`open: B cannot hand own ${tb} to A`, () => as(B, `update ${tb} set user_id='${A}' where user_id='${B}'`), denied)
 }
+for (const n of [0, 11]) await expect(`idea mark ${n}/10 rejected`, () => as(B, `update ideas set score=${n} where user_id='${B}'`), denied)
 await expect('negative price rejected', () => as(B, `insert into purchases (duel_id,user_id,name,price) values ('${did}','${B}','x',-1)`), denied)
 await as(A, `update duels set status='judging' where id='${did}'`)
 for (const [tb, { cols, vals, edit }] of Object.entries(NOTEBOOK)) {
@@ -109,6 +111,7 @@ await expect('schema re-run keeps the data', async () => (await db.query('select
 await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); set role anon;`)
 await expect('anon: duels readable but empty (keep-alive)', async () => (await db.query('select * from duels')).rows, rows(0))
 await expect('anon: cannot read profiles', () => db.query('select * from profiles'), denied)
+await expect('anon: cannot read ideas', () => db.query('select * from ideas'), denied)
 await expect('anon: cannot read purchases', () => db.query('select * from purchases'), denied)
 await expect('anon: cannot call join_league', () => db.query(`select join_league('${code}')`), denied)
 await db.exec('reset role')

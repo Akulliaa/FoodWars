@@ -19,8 +19,8 @@ export function TestItem({ test, children }: { test: RecipeTest; children?: Reac
   )
 }
 
-/** Read-only shopping list + tests of a chef, shown once the plates are revealed. */
-export default function NotebookDetails({ notes: { purchases, tests }, currency }: { notes: Notebook; currency: string }) {
+/** Read-only shopping list, ideas and tests of a chef, shown once the plates are revealed. */
+export default function NotebookDetails({ notes: { purchases, tests, ideas }, currency }: { notes: Notebook; currency: string }) {
   const { t } = useI18n()
   const cost = dishCost(purchases)
   const spent = totalSpent(purchases)
@@ -41,6 +41,21 @@ export default function NotebookDetails({ notes: { purchases, tests }, currency 
             ))}
           </ul>
           {spent !== cost && <p className="muted small">{t.notebook.totalSpent}: {money(spent, currency)}</p>}
+        </details>
+      )}
+      {ideas && ideas.length > 0 && (
+        <details>
+          <summary>💡 {t.notebook.ideas} ({ideas.length})</summary>
+          <ul className="shopping">
+            {ideas.map((x) => (
+              <li key={x.id} className="idea">
+                <span title={x.done ? t.notebook.tried : t.notebook.notTried}>{x.done ? '✅' : '⬜'}</span>
+                <span className="grow">{x.title}</span>
+                {x.score !== null && <span className="coin">{x.score}/10</span>}
+                {x.feedback && <blockquote className="prewrap small idea-more">{x.feedback}</blockquote>}
+              </li>
+            ))}
+          </ul>
         </details>
       )}
       {tests.length > 0 && (

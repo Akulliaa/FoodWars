@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { errMsg } from '../lib/supabase.ts'
-import { deleteNote, saveNote, type WriteResult } from '../lib/api.ts'
+import { deleteNote, saveNote } from '../lib/api.ts'
 import { useAuth } from '../lib/auth.tsx'
+import { useNoteAction } from '../lib/useNoteAction.ts'
 import { useI18n } from '../i18n/index.tsx'
 import { money } from '../lib/format.ts'
 import { dishCost, totalSpent } from '../lib/notebook.ts'
@@ -25,8 +25,7 @@ export default function ShoppingList({ duel, currency, items, ingredientName, on
   const [quantity, setQuantity] = useState('')
   const [price, setPrice] = useState('')
   const [inDish, setInDish] = useState(true)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { busy, error, run } = useNoteAction(onChanged)
 
   const cost = dishCost(items)
   const spent = totalSpent(items)
@@ -37,22 +36,6 @@ export default function ShoppingList({ duel, currency, items, ingredientName, on
     setQuantity(p?.quantity ?? '')
     setPrice(p ? String(p.price) : '')
     setInDish(p?.in_dish ?? true)
-  }
-
-  async function run(action: () => Promise<WriteResult>, done?: () => void) {
-    setBusy(true)
-    setError('')
-    try {
-      if ((await action()) === 'locked') setError(t.notebook.locked)
-      else {
-        done?.()
-        await onChanged()
-      }
-    } catch (e) {
-      setError(errMsg(e))
-    } finally {
-      setBusy(false)
-    }
   }
 
   function save(e: FormEvent) {

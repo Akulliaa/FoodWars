@@ -30,6 +30,7 @@ Everything runs on free tiers, with no credit card and no subscription:
 **Kitchen notebook:** during cooking week, each chef has a private notebook on the duel page:
 
 - 🛒 **Shopping list**: every ingredient bought, with its quantity and price. Untick *In the final dish* for things only bought for a test, so they don't count towards the budget. The recipe form can pull its ingredients and cost from this list.
+- 💡 **Ideas to try**: a to-do list of quick ideas, no recipe needed. Tick an idea once tried, give it a mark out of 10 and some feedback.
 - 🧪 **Tested recipes**: a log of each attempt and how it turned out.
 
 It follows the same secrecy rule as the recipes: nobody else can read it (admins included) until judging starts. Then it's shown to the league next to each plate, and locked.
@@ -65,7 +66,7 @@ The *Keep Supabase awake* workflow pings the database every 3 days, because free
 
 ### Updating an existing installation
 
-When `supabase/schema.sql` changes, paste the whole file in the **SQL Editor** and **Run** it again. It only adds what's missing and keeps your data. Until that's done, the app still works but shows a notice instead of the kitchen notebook.
+When `supabase/schema.sql` changes, paste the whole file in the **SQL Editor** and **Run** it again. It only adds what's missing and keeps your data. Until that's done, the app still works but shows a notice instead of the missing parts of the kitchen notebook.
 
 ### 3. Play
 
@@ -103,6 +104,6 @@ Stack: Vite + React + TypeScript, `@supabase/supabase-js`, hash routing (works o
 src/data/        seasonal produce calendar, countries, draw logic (+ tests)
 src/lib/         supabase client, auth context, scoring, image compression
 src/pages/       Login, Home (leagues), League, Duel, Season, Profile
-src/components/  DrawPanel, EntryForm, ShoppingList, TestLog, RatingForm, …
+src/components/  DrawPanel, EntryForm, IdeaList, ShoppingList, TestLog, RatingForm, …
 supabase/        schema.sql (tables + row level security + storage) and its tests
 ```

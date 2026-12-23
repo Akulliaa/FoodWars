@@ -1,5 +1,5 @@
 import { supabase } from './supabase.ts'
-import type { Duel, Entry, League, Member, Profile, Purchase, Rating, RecipeTest } from './types.ts'
+import type { Duel, Entry, Idea, League, Member, Profile, Purchase, Rating, RecipeTest } from './types.ts'
 
 async function unwrap<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<T> {
   const { data, error } = await p
@@ -40,25 +40,31 @@ export const fetchRatings = (entryIds: string[]) =>
 export interface Notebook {
   purchases: Purchase[]
   tests: RecipeTest[]
+  /** null = this table is still missing from the database */
+  ideas: Idea[] | null
 }
 
-/** Shopping lists + tested recipes of a duel. RLS only returns our own while it's open.
- *  null = the database hasn't been updated with the latest schema.sql yet (the rest of the duel still works). */
-export async function fetchNotebook(duelId: string): Promise<Notebook | null> {
+/** null when the table doesn't exist yet in this database. */
+async function ifTable<T>(p: Promise<T>): Promise<T | null> {
   try {
-    const [purchases, tests] = await Promise.all([
-      unwrap<Purchase[]>(supabase.from('purchases').select('*').eq('duel_id', duelId).order('created_at')),
-      unwrap<RecipeTest[]>(supabase.from('recipe_tests').select('*').eq('duel_id', duelId).order('created_at')),
-    ])
-    return { purchases, tests }
+    return await p
   } catch (e) {
     const code = (e as { code?: string } | null)?.code
-    if (code === 'PGRST205' || code === '42P01') return null // table not found
+    if (code === 'PGRST205' || code === '42P01') return null
     throw e
   }
 }
 
-export type NotebookTable = 'purchases' | 'recipe_tests'
+/** Shopping lists, tested recipes and ideas of a duel. RLS only returns our own while it's open.
+ *  null = the database hasn't been updated with the latest schema.sql yet (the rest of the duel still works). */
+export async function fetchNotebook(duelId: string): Promise<Notebook | null> {
+  const read = <T>(table: NotebookTable) =>
+    ifTable(unwrap<T[]>(supabase.from(table).select('*').eq('duel_id', duelId).order('created_at')))
+  const [purchases, tests, ideas] = await Promise.all([read<Purchase>('purchases'), read<RecipeTest>('recipe_tests'), read<Idea>('ideas')])
+  return purchases && tests && { purchases, tests, ideas }
+}
+
+export type NotebookTable = 'purchases' | 'recipe_tests' | 'ideas'
 /** What a write ended with: 'locked' = judging started in the meantime, so the security rules refused it. */
 export type WriteResult = 'ok' | 'locked'
 
@@ -72,7 +78,7 @@ async function write(q: PromiseLike<{ data: unknown; error: unknown }>): Promise
   }
 }
 
-export const saveNote = (table: NotebookTable, id: string | null, row: Partial<Purchase> | Partial<RecipeTest>) =>
+export const saveNote = (table: NotebookTable, id: string | null, row: Partial<Purchase> | Partial<RecipeTest> | Partial<Idea>) =>
   write(id ? supabase.from(table).update(row).eq('id', id).select('id') : supabase.from(table).insert(row).select('id'))
 
 export const deleteNote = (table: NotebookTable, id: string) => write(supabase.from(table).delete().eq('id', id).select('id'))

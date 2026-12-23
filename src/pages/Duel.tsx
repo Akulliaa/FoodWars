@@ -11,6 +11,7 @@ import { getCountry } from '../data/countries.ts'
 import type { Duel, DuelStatus, Entry, League, Member, Profile, Rating } from '../lib/types.ts'
 import StatusBadge from '../components/StatusBadge.tsx'
 import EntryForm from '../components/EntryForm.tsx'
+import IdeaList from '../components/IdeaList.tsx'
 import ShoppingList from '../components/ShoppingList.tsx'
 import TestLog from '../components/TestLog.tsx'
 import RatingForm from '../components/RatingForm.tsx'
@@ -83,6 +84,7 @@ export default function DuelPage() {
   const notesOf = (uid: string): Notebook => ({
     purchases: notebook?.purchases.filter((p) => p.user_id === uid) ?? [],
     tests: notebook?.tests.filter((x) => x.user_id === uid) ?? [],
+    ideas: notebook?.ideas?.filter((x) => x.user_id === uid) ?? null,
   })
   const mine = notesOf(me)
 
@@ -103,8 +105,8 @@ export default function DuelPage() {
   const myRatingCount = ratings.filter((r) => r.rater_id === me).length
   const ordered =
     duel.status === 'closed' ? [...entries].sort((a, b) => (scores.get(a.id)?.rank ?? 999) - (scores.get(b.id)?.rank ?? 999)) : entries
-  // chefs who shopped or tested but never handed in a plate
-  const noPlate = [...new Set([...(notebook?.purchases ?? []), ...(notebook?.tests ?? [])].map((x) => x.user_id))].filter(
+  // chefs who shopped, tested or noted ideas but never handed in a plate
+  const noPlate = [...new Set([...(notebook?.purchases ?? []), ...(notebook?.tests ?? []), ...(notebook?.ideas ?? [])].map((x) => x.user_id))].filter(
     (uid) => !entries.some((e) => e.user_id === uid),
   )
   const missing = members.filter((m) => !submitters.includes(m.user_id))
@@ -172,7 +174,9 @@ export default function DuelPage() {
           {notebook ? (
             <>
               <p className="muted small">🔒 {t.notebook.hidden}</p>
+              {!mine.ideas && <p className="warn small">⚠️ {t.notebook.needsUpdate}</p>}
               <div className="grid two notebook">
+                {mine.ideas && <IdeaList duel={duel} ideas={mine.ideas} onChanged={refreshNotebook} />}
                 <ShoppingList duel={duel} currency={league.currency} items={mine.purchases} ingredientName={ingredientName} onChanged={refreshNotebook} />
                 <TestLog duel={duel} tests={mine.tests} onChanged={refreshNotebook} />
               </div>
